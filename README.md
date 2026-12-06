@@ -41,8 +41,8 @@
 要求 **Python 3.13**（实测 3.13.14；3.10–3.12 未验证）。纯 CPU，无需 GPU。
 
 ```bash
-git clone <your-repo-url>
-cd <repo>
+git clone https://github.com/EG126/ecg-beat-triage.git
+cd ecg-beat-triage
 python -m venv .venv && .venv\Scripts\activate      # Windows；Linux/macOS 用 source .venv/bin/activate
 pip install -r requirements.txt
 ```
