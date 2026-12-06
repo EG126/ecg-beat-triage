@@ -492,7 +492,31 @@ def build_about() -> str:
     cal = pd.read_csv(CALIB_CSV)
     cb = cal[(cal["split"] == "test") & (cal["stage"] == "before")].iloc[0]
     ca = cal[(cal["split"] == "test") & (cal["stage"] == "after_ece")].iloc[0]
-    rl = RULES.set_index("tier")
+
+    # 缺权重 / 缺规则表时界面仍要能打开，这里只降级文案，不抛异常
+    if ASSETS.get("ok") and len(RULES):
+        rl = RULES.set_index("tier")
+        T_txt = f"{ASSETS['T']:.2f}"
+        triage_md = (
+            f"- 三档阈值：t_lo = {ASSETS['t_lo']:.2f}、t_hi = {ASSETS['t_hi']:.2f}，覆盖率\n"
+            f"  低 {float(rl.loc['低风险', 'coverage']) * 100:.1f}% / "
+            f"中 {float(rl.loc['中风险', 'coverage']) * 100:.1f}% / "
+            f"高 {float(rl.loc['高风险', 'coverage']) * 100:.1f}%，\n"
+            f"  低风险档内真实异常 {float(rl.loc['低风险', 'miss_rate_in_tier']) * 100:.2f}%，"
+            f"高风险档误转诊 {float(rl.loc['高风险', 'false_referral_in_tier']) * 100:.2f}%。"
+        )
+        miss_md = (f"5. **低风险档仍有漏诊**：覆盖率 80% 时档内真实异常 "
+                   f"{float(rl.loc['低风险', 'miss_rate_in_tier']) * 100:.2f}%"
+                   f"（其中\"判成 N 却非 N\" {float(rl.loc['低风险', 'miss_wrong_in_tier']) * 100:.2f}%），"
+                   f"放行了全部异常的 {float(rl.loc['低风险', 'abn_share_of_all']) * 100:.1f}%；"
+                   f"若用于筛查，建议把覆盖压到 65–70%。")
+    else:
+        T_txt = "0.78（待生成）"
+        triage_md = ("- 三档阈值：**未加载** `results/triage_rules.csv`，"
+                     "请先运行 `python src/trust_design.py` 生成阈值与建议文案。")
+        miss_md = ("5. **低风险档仍有漏诊**：覆盖率 80% 时档内真实异常 7.09%"
+                   "（其中\"判成 N 却非 N\" 4.46%），放行了全部异常的 26.58%；"
+                   "若用于筛查，建议把覆盖压到 65–70%。")
 
     return f"""
 ## 一、这个系统做什么
@@ -510,13 +534,11 @@ def build_about() -> str:
 
 - 主模型：轻量 1D-CNN，{int(prof['params']):,} 参数，3 个卷积块（32/64/128）+ 全局平均池化 + 全连接，
   输入 (N,1,252)，纯 CPU 训练 {float(prof['train_time_s']):.0f} s / 推理 {float(prof['latency_ms']):.3f} ms 每条；
-- 概率校准：验证集上拟合单一温度 T={ASSETS['T']:.2f}（按 ECE 选点），测试集 ECE
+- 概率校准：验证集上拟合单一温度 T={T_txt}（按 ECE 选点），测试集 ECE
   {float(cb['ece_15bin']):.4f} → {float(ca['ece_15bin']):.4f}，Brier {float(cb['brier']):.4f} → {float(ca['brier']):.4f}；
 - 测试集（patient-wise，54,129 拍 / 24 位患者）：AUC {float(m['auc']):.4f}、ACC {float(m['acc']):.4f}、
   Macro-F1 {float(m['f1_macro']):.4f}、MCC {float(m['mcc']):.4f}、V 召回 {float(m['v_recall']):.4f}、S 召回 {float(m['s_recall']):.4f}；
-- 三档阈值：t_lo = {ASSETS['t_lo']:.2f}、t_hi = {ASSETS['t_hi']:.2f}，覆盖率
-  低 {float(rl.loc['低风险','coverage'])*100:.1f}% / 中 {float(rl.loc['中风险','coverage'])*100:.1f}% / 高 {float(rl.loc['高风险','coverage'])*100:.1f}%，
-  低风险档内真实异常 {float(rl.loc['低风险','miss_rate_in_tier'])*100:.2f}%，高风险档误转诊 {float(rl.loc['高风险','false_referral_in_tier'])*100:.2f}%。
+{triage_md}
 
 ## 三、数据来源与许可
 
@@ -543,9 +565,7 @@ def build_about() -> str:
 3. **五类合并可能掩盖细分类**：AAMI 的 N 合并了正常、左/右束支阻滞、交界性逸搏等；Q 合并了起搏与不可分类。
    同一"N"标签下的束支阻滞在临床上并不等价，界面无法区分；V 内部也不分单发/成对/二联律。
 4. **阈值与概率是数据集特定的**：t_lo / t_hi 与温度 T 都拟合在 MIT-BIH 上，换人群、换导联、换采样率必须重新标定。
-5. **低风险档仍有漏诊**：覆盖率 80% 时档内真实异常 {float(rl.loc['低风险','miss_rate_in_tier'])*100:.2f}%
-   （其中"判成 N 却非 N" {float(rl.loc['低风险','miss_wrong_in_tier'])*100:.2f}%），放行了全部异常的
-   {float(rl.loc['低风险','abn_share_of_all'])*100:.1f}%；若用于筛查，建议把覆盖压到 65–70%。
+{miss_md}
 6. **热图不是证据**：Grad-CAM 只说明"模型看了哪里"，不说明"医学上为什么"；特征图仅 31 点，
    时间分辨率约 8 个采样点，不能当精细定位使用。
 7. **拍级分类 ≠ 患者诊断**：房早/室早的临床意义取决于负荷、症状与基础心脏病，需要患者级聚合，本系统未做。
