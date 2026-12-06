@@ -56,15 +56,15 @@ from sklearn.model_selection import train_test_split
 
 # ---- 复用阶段 5 的实现，保证"同一个 1D-CNN 结构"不是口头承诺 ----
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from train_cnn import (CLASSES, CLS2IDX, WIN_LEN, CNN1D, augment_waves,  # noqa: E402
+from train_cnn import (CLASSES, CLS2IDX, RECIPE, WIN_LEN, CNN1D, augment_waves,  # noqa: E402
                        count_params, evaluate, load_wave_matrix, macro_ovr_auc,
                        normalize_waves, patient_aware_split, predict_proba,
                        seed_everything, setup_cn_font)
 
-# 与 models/best_cnn.pt 的 checkpoint 元信息一致
-CFG = dict(epochs=16, batch_size=64, lr=3e-4, weight_decay=1e-3, dropout=0.4,
-           aug_shift=15, aug_scale=0.15, aug_noise=0.03, norm="baseline",
-           clip=1.0, val_frac=0.15, channels=(32, 64, 128), kernel_size=5)
+# 配方单一来源：直接取 train_cnn.RECIPE（产出 models/best_cnn.pt 的那一套），
+# 不再在本文件里另写一份，避免两处数字悄悄漂移。channels 在这里转成 tuple。
+CFG = dict(RECIPE)
+CFG["channels"] = tuple(int(c) for c in RECIPE["channels"].split(","))
 
 PATIENT_SEEDS = [42, 43, 44]
 RANDOM_SEEDS = [42, 43, 44, 45, 46]

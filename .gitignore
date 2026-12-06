@@ -16,6 +16,8 @@ data/**/*.npy
 results/cache/
 results/*.npy
 results/_tmp_*
+# 冒烟产物的文件名带 _smoke 后缀，绝不覆盖交付文件
+*_smoke.*
 
 # ---- Python ----
 __pycache__/

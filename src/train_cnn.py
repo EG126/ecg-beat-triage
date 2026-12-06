@@ -17,8 +17,13 @@
 
 用法：
     python src/train_cnn.py --smoke                 # 每类 10 条冒烟测试
-    python src/train_cnn.py                         # 全量训练 + 评估
+    python src/train_cnn.py                         # 全量训练 + 评估（默认即交付配方）
     python src/train_cnn.py --epochs 25 --threads 4 # 自定义轮数与线程
+
+注意：所有超参默认值都取自模块级 RECIPE，它就是产出 models/best_cnn.pt 的那套配方
+（16 轮 / batch 64 / lr 3e-4 / wd 1e-3 / dropout 0.4 / baseline 归一化 / aug 15-0.15-0.03）。
+直接 `python src/train_cnn.py` 与仓库里的权重应当一致；改任何一个默认值都必须同步重训下游
+（main_metrics、test_logits、校准温度、转诊阈值、Grad-CAM 统计）。
 """
 from __future__ import annotations
 
@@ -52,6 +57,18 @@ CLASSES = ["N", "S", "V", "F", "Q"]          # AAMI EC57 五类
 CLS2IDX = {c: i for i, c in enumerate(CLASSES)}
 WIN_PRE, WIN_POST = 90, 162                   # 与 data/processed/summary.json 一致
 WIN_LEN = WIN_PRE + WIN_POST                  # 252
+
+# ----------------------------------------------------------------------------
+# 配方唯一来源：产出 models/best_cnn.pt 的那一次训练（见 logs_cnn.log 第 14–15 行）
+# ----------------------------------------------------------------------------
+# argparse 默认值、reliability_eval.py 的重训对照都从这里取值，
+# 保证"README 命令跑出来的模型"与"仓库里交付的权重"是同一套配方。
+RECIPE = dict(
+    epochs=16, batch_size=64, lr=3e-4, weight_decay=1e-3, dropout=0.4,
+    aug_shift=15, aug_scale=0.15, aug_noise=0.03, aug_warp=0.0,
+    norm="baseline", clip=1.0, val_frac=0.15,
+    channels="32,64,128", kernel_size=5, sched="plateau", seed=42,
+)
 
 
 # ----------------------------------------------------------------------------
@@ -386,22 +403,30 @@ def build_argparser() -> argparse.ArgumentParser:
     p.add_argument("--out-profile", default="results/system_profile.csv")
     p.add_argument("--out-curve", default="figures/training_curve.png")
     p.add_argument("--out-report", default="results/cnn_report.txt")
-    p.add_argument("--epochs", type=int, default=20, help="训练轮数（建议 15–30）")
-    p.add_argument("--batch-size", type=int, default=128)
-    p.add_argument("--lr", type=float, default=1e-3)
-    p.add_argument("--weight-decay", type=float, default=1e-4)
-    p.add_argument("--dropout", type=float, default=0.3)
-    p.add_argument("--aug-shift", type=int, default=10, help="训练增强：随机时移幅度（采样点，0=关闭）")
-    p.add_argument("--aug-scale", type=float, default=0.10, help="训练增强：幅度缩放比例（0=关闭）")
-    p.add_argument("--aug-noise", type=float, default=0.02, help="训练增强：高斯噪声标准差（0=关闭）")
-    p.add_argument("--clip", type=float, default=1.0, help="梯度裁剪 max_norm，0=不裁剪")
-    p.add_argument("--aug-warp", type=float, default=0.0, help="训练增强：时域伸缩比例（0=关闭）")
-    p.add_argument("--channels", default="32,64,128", help="三个卷积块的通道数")
-    p.add_argument("--sched", choices=["plateau", "cosine"], default="plateau", help="学习率调度")
-    p.add_argument("--norm", choices=["perbeat", "baseline", "global", "rpeak"], default="perbeat",
+    p.add_argument("--epochs", type=int, default=RECIPE["epochs"],
+                   help="训练轮数（默认取 RECIPE，建议 15–30）")
+    p.add_argument("--batch-size", type=int, default=RECIPE["batch_size"])
+    p.add_argument("--lr", type=float, default=RECIPE["lr"])
+    p.add_argument("--weight-decay", type=float, default=RECIPE["weight_decay"])
+    p.add_argument("--dropout", type=float, default=RECIPE["dropout"])
+    p.add_argument("--aug-shift", type=int, default=RECIPE["aug_shift"],
+                   help="训练增强：随机时移幅度（采样点，0=关闭）")
+    p.add_argument("--aug-scale", type=float, default=RECIPE["aug_scale"],
+                   help="训练增强：幅度缩放比例（0=关闭）")
+    p.add_argument("--aug-noise", type=float, default=RECIPE["aug_noise"],
+                   help="训练增强：高斯噪声标准差（0=关闭）")
+    p.add_argument("--clip", type=float, default=RECIPE["clip"], help="梯度裁剪 max_norm，0=不裁剪")
+    p.add_argument("--aug-warp", type=float, default=RECIPE["aug_warp"],
+                   help="训练增强：时域伸缩比例（0=关闭）")
+    p.add_argument("--channels", default=RECIPE["channels"], help="三个卷积块的通道数")
+    p.add_argument("--sched", choices=["plateau", "cosine"], default=RECIPE["sched"],
+                   help="学习率调度")
+    p.add_argument("--norm", choices=["perbeat", "baseline", "global", "rpeak"],
+                   default=RECIPE["norm"],
                    help="波形归一化方式（perbeat=逐拍z-score, baseline=减基线保留幅度, global=全局标准化）")
-    p.add_argument("--val-frac", type=float, default=0.15, help="从训练患者中切出的验证患者比例")
-    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--val-frac", type=float, default=RECIPE["val_frac"],
+                   help="从训练患者中切出的验证患者比例")
+    p.add_argument("--seed", type=int, default=RECIPE["seed"])
     p.add_argument("--threads", type=int, default=0, help="torch 线程数，0=自动（笔记本取 min(4, 核数)）")
     p.add_argument("--latency-max", type=int, default=0, help="延迟测量上限条数，0=全部测试集")
     p.add_argument("--smoke", action="store_true", help="冒烟模式：每类各 10 条，2 个 epoch")
@@ -427,6 +452,18 @@ def main() -> int:
     out_model, out_metrics = Path(args.out_model), Path(args.out_metrics)
     out_logits, out_profile = Path(args.out_logits), Path(args.out_profile)
     out_curve, out_report = Path(args.out_curve), Path(args.out_report)
+
+    if args.smoke:
+        # 冒烟只验证"管线能跑通"，绝不写交付路径：
+        # 否则 `--smoke` 会把 models/best_cnn.pt 与 results/main_metrics.csv 覆盖成玩具模型，
+        # 而下游 trust_design.py / app.py 仍会当作正式产物读走（静默污染）。
+        def _smoke_path(p: Path) -> Path:
+            return p.with_name(f"{p.stem}_smoke{p.suffix}")
+
+        out_model, out_metrics = _smoke_path(out_model), _smoke_path(out_metrics)
+        out_logits, out_profile = _smoke_path(out_logits), _smoke_path(out_profile)
+        out_curve, out_report = _smoke_path(out_curve), _smoke_path(out_report)
+        log(f"  [冒烟] 产物改写到 *_smoke 路径，不触碰交付文件：{out_model}")
     for p in (out_model, out_metrics, out_logits, out_profile, out_curve, out_report):
         p.parent.mkdir(parents=True, exist_ok=True)
 
