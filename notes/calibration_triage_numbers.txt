@@ -1,0 +1,162 @@
+本文件由 src/trust_design.py 自动生成，所有数字均来自真实运行。
+运行时间 2026-12-06 16:38:28，耗时 18.2 s
+
+{
+  "temperature_ece": 0.7800000000000005,
+  "temperature_nll": 1.2813619447860012,
+  "nll_val_before": 0.8923701277660476,
+  "nll_val_after_nll": 0.8700416160762959,
+  "diagnosis": {
+    "worst_class": "V",
+    "worst_class_conf": 0.8996,
+    "worst_class_acc": 0.389,
+    "worst_class_n": 7884,
+    "top_bin": 14,
+    "top_bin_conf": 0.9856,
+    "top_bin_acc": 0.4733,
+    "top_bin_share": 0.1356,
+    "top_bin_contrib_pct": 42.45
+  },
+  "ece_before": 0.16367680171131382,
+  "ece_after": 0.12753204505318994,
+  "brier_before": 0.4503504138290594,
+  "brier_after": 0.44022904792734213,
+  "ece_after_nll": 0.21590549067167064,
+  "brier_after_nll": 0.47025967045625605,
+  "conf_before": 0.7231199356546909,
+  "conf_after": 0.7805079012865929,
+  "acc": 0.7302000775924181,
+  "t_lo": 0.86,
+  "t_hi": 0.95,
+  "cov_low": 0.7995,
+  "cov_mid": 0.0443,
+  "cov_high": 0.1562,
+  "miss_low": 0.0709,
+  "false_ref": 0.0764,
+  "abn_missed_share": 0.2658,
+  "abn_recall_high": 0.6767,
+  "abn_flagged": 0.7342,
+  "p_n_low": 0.14,
+  "pred_n_share_low": 0.8276,
+  "miss_comp": {
+    "S": 0.0389,
+    "V": 0.0144,
+    "F": 0.0081,
+    "Q": 0.0095
+  },
+  "p_n_high": 0.050000000000000044,
+  "false_ref_sanity_ok": true,
+  "cam": [
+    {
+      "file": "gradcam_N_1.png",
+      "pred": "N",
+      "true": "N",
+      "p_true": 0.7063314318656921,
+      "p_pred": 0.7063314318656921,
+      "tier": "低风险（自动判读）",
+      "cam_peak_offset_samples": 2,
+      "cam_peak_offset_ms": 5.6,
+      "cam_mass_in_qrs": 0.38,
+      "sample_idx": 23461,
+      "patient_id": 210,
+      "cam_len_feature": 31
+    },
+    {
+      "file": "gradcam_N_2.png",
+      "pred": "N",
+      "true": "N",
+      "p_true": 0.6963559985160828,
+      "p_pred": 0.6963559985160828,
+      "tier": "低风险（自动判读）",
+      "cam_peak_offset_samples": 11,
+      "cam_peak_offset_ms": 30.6,
+      "cam_mass_in_qrs": 0.218,
+      "sample_idx": 20324,
+      "patient_id": 200,
+      "cam_len_feature": 31
+    },
+    {
+      "file": "gradcam_V_1.png",
+      "pred": "V",
+      "true": "V",
+      "p_true": 0.9890322089195251,
+      "p_pred": 0.9890322089195251,
+      "tier": "高风险（尽快转诊）",
+      "cam_peak_offset_samples": 11,
+      "cam_peak_offset_ms": 30.6,
+      "cam_mass_in_qrs": 0.61,
+      "sample_idx": 20281,
+      "patient_id": 200,
+      "cam_len_feature": 31
+    },
+    {
+      "file": "gradcam_V_2.png",
+      "pred": "V",
+      "true": "V",
+      "p_true": 0.9899985194206238,
+      "p_pred": 0.9899985194206238,
+      "tier": "高风险（尽快转诊）",
+      "cam_peak_offset_samples": 28,
+      "cam_peak_offset_ms": 77.8,
+      "cam_mass_in_qrs": 0.383,
+      "sample_idx": 28423,
+      "patient_id": 213,
+      "cam_len_feature": 31
+    },
+    {
+      "file": "gradcam_S_1.png",
+      "pred": "S",
+      "true": "S",
+      "p_true": 0.5260262489318848,
+      "p_pred": 0.5260262489318848,
+      "tier": "低风险（自动判读）",
+      "cam_peak_offset_samples": 2,
+      "cam_peak_offset_ms": 5.6,
+      "cam_mass_in_qrs": 0.659,
+      "sample_idx": 46576,
+      "patient_id": 232,
+      "cam_len_feature": 31
+    },
+    {
+      "file": "gradcam_S_2.png",
+      "pred": "S",
+      "true": "S",
+      "p_true": 0.5236970782279968,
+      "p_pred": 0.5236970782279968,
+      "tier": "低风险（自动判读）",
+      "cam_peak_offset_samples": 3,
+      "cam_peak_offset_ms": 8.3,
+      "cam_mass_in_qrs": 0.726,
+      "sample_idx": 47008,
+      "patient_id": 232,
+      "cam_len_feature": 31
+    }
+  ],
+  "cam_localization": {
+    "n_beats": 300,
+    "share_peak_in_qrs": 0.89,
+    "median_abs_offset_ms": 16.7,
+    "mean_qrs_mass": 0.4977,
+    "mean_qrs_window_share": 0.1968,
+    "by_pred": {
+      "N": {
+        "n": 257,
+        "peak_in_qrs": 0.914
+      },
+      "V": {
+        "n": 25,
+        "peak_in_qrs": 0.56
+      },
+      "Q": {
+        "n": 15,
+        "peak_in_qrs": 1.0
+      },
+      "S": {
+        "n": 3,
+        "peak_in_qrs": 1.0
+      }
+    }
+  },
+  "timestamp": "2026-12-06 16:38:28",
+  "elapsed_s": 18.2
+}

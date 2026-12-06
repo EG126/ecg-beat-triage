@@ -1,0 +1,7 @@
+split,stage,objective,temperature,n,acc,mean_conf,ece_15bin,brier,nll
+val,before,none,1.0,10073,0.695622,0.727954,0.15486,0.479453,0.89237
+val,after_ece,minimize_val_ece,0.78,10073,0.695622,0.783994,0.14939,0.482582,0.964977
+val,after_nll,minimize_val_nll,1.2814,10073,0.695622,0.663739,0.158057,0.481005,0.870042
+test,before,none,1.0,54129,0.7302,0.72312,0.163677,0.45035,1.04194
+test,after_ece,minimize_val_ece,0.78,54129,0.7302,0.780508,0.127532,0.440229,1.155316
+test,after_nll,minimize_val_nll,1.2814,54129,0.7302,0.659459,0.215905,0.47026,0.986788

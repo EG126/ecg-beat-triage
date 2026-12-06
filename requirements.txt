@@ -1,0 +1,30 @@
+# 运行环境（纯 CPU 已验证：Windows 10/11 + Python 3.13）
+# 版本号为本机实测可跑通的版本；换机复现请保持一致，避免 torch / numpy ABI 冲突。
+#
+# 安装：
+#   pip install -r requirements.txt
+# 若默认源下载的 torch 体积过大，可只装 CPU 版：
+#   pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements.txt
+
+# ---- 主模型与推理 ----
+torch==2.7.1
+numpy==2.5.5
+
+# ---- 数据处理与评估 ----
+pandas==2.3.3
+scikit-learn==1.9.1
+scipy==1.18.1
+
+# ---- 绘图（训练曲线、可靠性图、Grad-CAM 热图） ----
+matplotlib==3.11.2
+
+# ---- 界面（核心交付物 app.py） ----
+gradio==5.49.1
+
+# ---- 降级方案（src/baseline_hrv.py） ----
+xgboost==3.4.1
+
+# ---- 数据下载与读取（data/*.py，仅重建数据集时需要） ----
+wfdb==6.1.0
+requests==2.34.2

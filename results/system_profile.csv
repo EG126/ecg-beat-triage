@@ -1,0 +1,2 @@
+model,params,model_file_mb,train_time_s,epochs,best_epoch,latency_ms,latency_p95_ms,latency_n,device,n_threads,torch_version,input_shape
+cnn1d,52677,0.2102,191.02,16,11,0.4872,0.6856,54129,cpu,4,2.7.1+cpu,"(N,1,252)"

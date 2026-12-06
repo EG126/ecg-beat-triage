@@ -1,0 +1,29 @@
+{
+  "n_samples": 14,
+  "per_class": 3,
+  "classes": [
+    "N",
+    "S",
+    "V",
+    "F",
+    "Q"
+  ],
+  "counts": {
+    "N": 3,
+    "S": 3,
+    "V": 3,
+    "Q": 3,
+    "F": 2
+  },
+  "window": {
+    "pre": 90,
+    "post": 162,
+    "length": 252,
+    "fs": 360,
+    "seconds": 0.7
+  },
+  "unit": "mV（已减基线前的原始物理量，界面对其做基线扣除）",
+  "source": "MIT-BIH Arrhythmia Database 1.0.0（PhysioNet，ODC-By 1.0）",
+  "selection": "patient-wise 测试侧，每类按置信度中位数附近选取，患者尽量不重复",
+  "seed": 42
+}

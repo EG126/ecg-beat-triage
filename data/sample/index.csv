@@ -1,0 +1,15 @@
+sample_id,file,aami_label,beat_symbol,patient_id,record_id,beat_index,rr_prev,rr_next,note
+S01,beats/sample_01_N.npy,N,N,233,233,1399,0.5611,0.5833,MIT-BIH 测试侧（patient-wise）代表心拍
+S02,beats/sample_02_N.npy,N,N,105,105,2067,0.6389,0.6361,MIT-BIH 测试侧（patient-wise）代表心拍
+S03,beats/sample_03_N.npy,N,j,222,222,1073,0.9917,0.9806,MIT-BIH 测试侧（patient-wise）代表心拍
+S04,beats/sample_04_S.npy,S,A,232,232,1611,0.7194,2.2389,MIT-BIH 测试侧（patient-wise）代表心拍
+S05,beats/sample_05_S.npy,S,A,222,222,1696,0.4056,0.4194,MIT-BIH 测试侧（patient-wise）代表心拍
+S06,beats/sample_06_S.npy,S,a,113,113,1312,0.4722,1.0972,MIT-BIH 测试侧（patient-wise）代表心拍
+S07,beats/sample_07_V.npy,V,V,107,107,1328,0.7528,0.8111,MIT-BIH 测试侧（patient-wise）代表心拍
+S08,beats/sample_08_V.npy,V,V,233,233,406,0.6694,0.6111,MIT-BIH 测试侧（patient-wise）代表心拍
+S09,beats/sample_09_V.npy,V,V,213,213,365,0.4528,0.6389,MIT-BIH 测试侧（patient-wise）代表心拍
+S10,beats/sample_10_F.npy,F,F,213,213,447,0.6472,0.5806,MIT-BIH 测试侧（patient-wise）代表心拍
+S11,beats/sample_11_F.npy,F,F,213,213,1074,0.5528,0.5639,MIT-BIH 测试侧（patient-wise）代表心拍
+S12,beats/sample_12_Q.npy,Q,f,104,104,1282,0.9,0.7944,MIT-BIH 测试侧（patient-wise）代表心拍
+S13,beats/sample_13_Q.npy,Q,f,217,217,1992,0.8528,0.8611,MIT-BIH 测试侧（patient-wise）代表心拍
+S14,beats/sample_14_Q.npy,Q,/,107,107,1476,0.8472,0.8722,MIT-BIH 测试侧（patient-wise）代表心拍

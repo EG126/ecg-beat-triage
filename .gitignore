@@ -1,0 +1,42 @@
+# ---- 模型权重：体积不大但属派生产物，按课程要求不入库 ----
+# 重新生成：python src/train_cnn.py（约 3–5 分钟，纯 CPU）
+models/*.pt
+models/*.pth
+models/*.onnx
+models/*.pkl
+
+# ---- 数据大文件：完整数据集请按 data/README.md 自行下载重建 ----
+data/raw/
+data/processed/
+data/**/*.npy
+# 示例数据要入库（约 14 KB），从上面的通配里排除
+!data/sample/beats/*.npy
+
+# ---- 中间缓存与派生数组 ----
+results/cache/
+results/*.npy
+results/_tmp_*
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.ipynb_checkpoints/
+*.egg-info/
+.pytest_cache/
+
+# ---- 运行日志与系统文件 ----
+logs_*.log
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---- 课程材料（不外发） ----
+医学人工智能导论课程项目_选题与实施手册.md
+
+# ---- 本地 Agent 工作区（不属于项目产物） ----
+.workbuddy/

@@ -1,0 +1,5 @@
+split,model,n,e2e_mean_ms,e2e_p95_ms
+patient_wise,logreg,2000,3.0781,4.4814
+patient_wise,xgboost,2000,3.1538,4.6542
+random,logreg,2000,2.9419,4.3802
+random,xgboost,2000,3.0872,4.6541

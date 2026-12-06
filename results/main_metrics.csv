@@ -1,0 +1,2 @@
+split,model,auc,f1_macro,mcc,acc,v_recall,s_recall,latency_ms,latency_p95_ms
+patient_wise,cnn1d,0.776968,0.406796,0.440395,0.7302,0.895736,0.30752,0.4872,0.6856

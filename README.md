@@ -1,0 +1,215 @@
+# 心电心拍五分类辅助判读系统
+
+> 输入一段单导联心电的**单拍波形**，输出 AAMI EC57 五类（N/S/V/F/Q）概率、风险等级（低/中/高）、
+> 与等级绑定的转诊建议，以及一张可核对的 **Grad-CAM 波形热图**——纯 CPU、离线、可解释。
+
+![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
+![PyTorch](https://img.shields.io/badge/PyTorch-2.7.1%20CPU-EE4C2C?logo=pytorch&logoColor=white)
+![Gradio](https://img.shields.io/badge/UI-Gradio%205.49-F97316)
+![License](https://img.shields.io/badge/License-MIT-2ea44f)
+![Data](https://img.shields.io/badge/Data-ODC--By%201.0-1f6fb4)
+
+**⚠️ 本系统为辅助参考，不替代医生诊断。** 输出仅为算法提示，最终判读与处置须由具备资质的医师
+结合症状、病史与其他检查决定。
+
+---
+
+## 背景
+
+基层与体检场景里的动态心电图数量远超心内科医师的判读能力，而室早、房早这类**心拍级**异常
+在 24 h 长程记录中最容易被淹没。公开数据集（MIT-BIH）让心拍分类模型的离线指标可以做到很高，
+但如果按心拍随机划分训练/测试，同一患者的心拍会同时出现在两侧，模型只需"认人"就能得分——
+本项目实测这种虚高达 **AUC 0.964 vs 严格患者级 0.728**。因此本系统把"模型 + 概率校准 +
+三档转诊规则 + 可核对热图"整体做成一个能跑起来的界面，定位是**初筛与转诊排序**，而不是替代医生。
+
+## 功能
+
+- **辅助判读界面（核心交付物）**：Gradio 三标签页，选示例心跳或上传波形 → 五类校准概率 +
+  风险等级 + 转诊建议 + Grad-CAM 热图；启动只读本地权重与规则表，**不重新训练**。
+- **五分类 + 温度校准**：1D-CNN 输出 logits，用验证集拟合的单一温度 T=0.78 校准；
+  测试集 ECE 0.1637 → 0.1275，Brier 0.4504 → 0.4402。
+- **三档转诊规则**：风险分数 s = 1 − P(N)，阈值 t_lo=0.86 / t_hi=0.95，
+  阈值与建议文案写在 `results/triage_rules.csv`，界面直接读取，不在代码里另写一套。
+- **可解释性**：1D Grad-CAM 挂在最后一层卷积特征图（128×31），标出注意力落在 QRS 还是 T/P 波；
+  300 条随机正确心拍上峰值落在 QRS 窗内的比例为 89.0%。
+- **可靠性验证**：同一配方在 patient-wise（3 种子）与 random（5 种子）两套划分下重训对照，
+  附 bootstrap CI、置换检验与机制诊断（患者形态相关度）。
+- **降级方案**：58 维手工特征 + 逻辑回归 / XGBoost，亚毫秒推理，用于算力受限或无 PyTorch 的场景。
+
+## 安装
+
+要求 **Python 3.13**（实测 3.13.14；3.10–3.12 未验证）。纯 CPU，无需 GPU。
+
+```bash
+git clone <your-repo-url>
+cd <repo>
+python -m venv .venv && .venv\Scripts\activate      # Windows；Linux/macOS 用 source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+- `torch==2.7.1` 默认装 CPU 版即可；若源里体积过大，可先
+  `pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu` 再装其余依赖。
+- 仓库**不包含**模型权重与完整数据集（见 `.gitignore`）。首次运行需按下面顺序产出：
+  数据 → 主模型权重 → 规则表，界面才能工作。
+
+## 一键运行（4 条命令）
+
+数据准备（只需一次，约 10 分钟；若只想看界面可跳过，仓库自带 14 条示例心跳）：
+
+```bash
+python data/download_mitdb.py        # 下载 48 条 MIT-BIH 记录 → data/raw/mitdb/（约 94 MB）
+python data/prepare_data.py          # 切心拍 + AAMI 标签 + 两套划分 → data/processed/
+```
+
+四个阶段的命令（按顺序执行，全部纯 CPU）：
+
+```bash
+# ① 降级方案：HRV/RR 统计特征 + 逻辑回归 / XGBoost（约 3.5 min）
+python src/baseline_hrv.py --fresh
+
+# ② 主模型训练：轻量 1D-CNN，16 轮，约 191 s，产出 models/best_cnn.pt
+python src/train_cnn.py
+
+# ③ 可靠性验证：patient-wise vs random 重训对照 + 统计检验（约 30 min）
+python src/reliability_eval.py
+
+# ④ 可信度与转诊模块：温度校准 + 三档阈值 + 1D Grad-CAM（约 1 min）
+python src/trust_design.py
+```
+
+启动界面（需先有 ② 的 `models/best_cnn.pt` 与 ④ 的 `results/triage_rules.csv`）：
+
+```bash
+python app.py                        # http://127.0.0.1:7860
+python app.py --port 7861 --share    # 换端口 / 生成公网临时链接
+```
+
+常用参数：`python src/train_cnn.py --smoke`（每类 10 条冒烟）、
+`python src/reliability_eval.py --smoke`（2 轮小规模自检）、
+`python src/trust_design.py --skip-cam`（只跑校准与转诊）。
+
+## 系统性能（patient-wise 测试集：54,129 拍 / 24 位未参与训练的患者）
+
+| 模型 | 划分 | AUC | ACC | Macro-F1 | MCC | V 召回 | S 召回 | 单条延迟 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **主模型 1D-CNN**（52,677 参数，0.21 MB） | patient-wise | **0.7770** | **0.7302** | **0.4068** | **0.4404** | 0.8957 | 0.3075 | 0.487 ms（p95 0.686） |
+| 同一 1D-CNN（3 种子均值） | patient-wise | 0.7278 ± 0.0481 | — | 0.3995 ± 0.0065 | 0.4497 ± 0.0110 | 0.9084 ± 0.0248 | 0.1465 ± 0.1395 | — |
+| 同一 1D-CNN（5 种子均值） | random（对照） | 0.9638 ± 0.0049 | — | 0.7349 ± 0.0202 | 0.7375 ± 0.0355 | 0.9007 ± 0.0477 | 0.7036 ± 0.0714 | — |
+| 降级：逻辑回归（58 维特征） | patient-wise | 0.8782 | 0.8454 | 0.5693 | 0.6387 | 0.8779 | 0.3468 | 0.681 ms（端到端 3.08 ms） |
+| 降级：XGBoost（58 维特征） | patient-wise | 0.9493 | 0.7960 | 0.4427 | 0.4238 | 0.9574 | 0.1392 | 0.743 ms（端到端 3.15 ms） |
+
+- 训练：16 轮、最优第 11 轮、191.0 s；输入 `(N,1,252)`；4 线程 CPU。
+- 概率校准：验证集拟合 T=0.78（按 ECE 选点），测试集 ECE 0.1637 → 0.1275，Brier 0.4504 → 0.4402。
+- **随机划分的 0.9638 不可对外引用**：ΔAUC = +0.2360，bootstrap 95% CI [+0.1873, +0.2817]，
+  置换检验 p = 0.0186；机制是 random 下 100% 测试心拍所属患者已在训练侧出现（patient-wise 为 0%），
+  同患者心拍波形相关度 0.797（中位 0.957）vs 跨患者 0.496。对外一律报 patient-wise。
+
+### 转诊效果（阈值与文案直接来自 `results/triage_rules.csv`）
+
+| 档位 | 判读条件 | 覆盖率 | 关键实测 | 建议（原文） |
+| --- | --- | --- | --- | --- |
+| 低风险 | 校准后 P(N) ≥ 0.14 | 79.95% | 档内真实异常 7.09%（S 3.89%、V 1.44%、F 0.81%、Q 0.95%），占全部异常的 26.58% | 自动判读并归档：输出五分类标签与校准概率，不进入人工队列 |
+| 中风险 | 0.05 < 校准后 P(N) < 0.14 | 4.43% | 模型概率两端堆积，这一档天然很薄 | 建议门诊复查：48–72 h 内复查静息心电图或 24 h 动态心电图，由医师判读 |
+| 高风险 | 校准后 P(N) ≤ 0.05 | 15.62% | 档内真实异常 92.4%（误转诊 7.64%），抓到全部异常的 67.67% | 建议尽快转诊：心内科就诊并携带原始心电图与热图，由医师结合症状决定处理 |
+
+中 + 高两档合计覆盖 **73.42%** 的异常心拍。低风险档覆盖率由"人工只留得下 20%"的容量约束定，
+高风险档阈值由"模型有 ≥95% 把握认为异常"的语义约束定，两者都不看测试集标签。
+
+### 图
+
+| 图 | 说明 |
+| --- | --- |
+| [`figures/training_curve.png`](figures/training_curve.png) | 1D-CNN 训练/验证 loss 与 accuracy 曲线（最优轮次 11） |
+| [`figures/reliability.png`](figures/reliability.png) | 可靠性图：校准前 / T=0.78（部署）/ T=1.28（NLL 对照）+ 置信度分布 |
+| [`figures/compare.png`](figures/compare.png) | patient-wise vs random 性能对照（AUC / F1 / MCC / V、S 召回） |
+| [`figures/gradcam_V_1.png`](figures/gradcam_V_1.png) · [`gradcam_S_1.png`](figures/gradcam_S_1.png) · [`gradcam_N_1.png`](figures/gradcam_N_1.png) | 1D Grad-CAM 波形热图（各 2 张，标 R 峰与 QRS 区） |
+| [`figures/eda/01_class_distribution.png`](figures/eda/01_class_distribution.png) · [`02_rr_interval.png`](figures/eda/02_rr_interval.png) · [`03_sample_beats.png`](figures/eda/03_sample_beats.png) | 类别分布、RR 间期分布、五类样例波形 |
+
+## 数据集来源与许可
+
+- **MIT-BIH Arrhythmia Database v1.0.0**（PhysioNet），48 条记录 / 47 位受试者 / 109,452 个可用心拍；
+  360 Hz、11-bit、双导联，1975–1979 年采集于 Boston Beth Israel Hospital。
+- 许可：**Open Data Commons Attribution License v1.0（ODC-By 1.0）**——可共享、修改、商用，**须署名**。
+- 引用要求（使用时请一并引用）：
+
+> Moody G, Mark R. **MIT-BIH Arrhythmia Database** (version 1.0.0). PhysioNet. 2005.
+> RRID:SCR_007345. https://doi.org/10.13026/C2F305
+
+> Moody GB, Mark RG. The impact of the MIT-BIH Arrhythmia Database.
+> *IEEE Eng Med Biol Mag.* 2001;20(3):45-50. https://doi.org/10.1109/51.932724
+
+- 本仓库代码以 **MIT** 许可发布，**不改变**原始数据的 ODC-By 许可；`data/sample/` 下 14 条示例波形
+  是 MIT-BIH 的派生片段，同样受 ODC-By 约束。
+- 详细的数据规格、下载过程、AAMI 分组核对与两处与官方实现的差异，见 [`data/README.md`](data/README.md)。
+
+## 项目结构
+
+```
+.
+├── app.py                      # ★ 核心交付物：Gradio 三标签页辅助判读界面
+├── requirements.txt            # 固定版本依赖（Python 3.13）
+├── LICENSE                     # MIT
+├── README.md
+├── data/
+│   ├── README.md               # 示例数据规模、来源、许可、AAMI 分组依据
+│   ├── download_mitdb.py       # 从 PhysioNet 归档站下载 48 条记录
+│   ├── prepare_data.py         # 切心拍 + AAMI 标签 + patient-wise/random 两套划分
+│   ├── make_samples.py         # 抽取 14 条示例心跳（界面示例按钮用）
+│   └── sample/                 # 示例数据（入库）：index.csv、manifest.json、beats/*.npy
+├── src/
+│   ├── baseline_hrv.py         # ① 降级方案：58 维统计特征 + 逻辑回归 / XGBoost
+│   ├── train_cnn.py            # ② 主模型：轻量 1D-CNN（含 Grad-CAM 所需特征图）
+│   ├── reliability_eval.py     # ③ 可靠性验证：patient-wise vs random + 统计检验
+│   └── trust_design.py         # ④ 温度校准 + 三档转诊规则 + 1D Grad-CAM
+├── models/                     # （不入库）best_cnn.pt，由 ② 生成
+├── results/                    # 指标表与报告（入库）
+│   ├── main_metrics.csv        #   主模型 patient-wise 指标
+│   ├── system_profile.csv      #   参数量、模型大小、训练耗时、单条延迟
+│   ├── baseline_metrics.csv    #   降级方案指标
+│   ├── baseline_latency_detail.csv
+│   ├── classification_reports.txt
+│   ├── cnn_report.txt
+│   ├── reliability_comparison.csv  # 两套划分 × 多个种子
+│   ├── reliability_test.txt        #   bootstrap CI、置换检验、机制诊断
+│   ├── calibration_metrics.csv     #   校准前后 ECE / Brier / NLL
+│   ├── calibration_by_pred_class.csv
+│   ├── reliability_bins.csv
+│   ├── triage_rules.csv        # ★ 三档阈值与建议文案（界面唯一来源）
+│   ├── triage_curve.csv        #   阈值扫描（覆盖-漏诊权衡）
+│   ├── gradcam_summary.csv     #   6 张热图的样例信息
+│   └── gradcam_localization.csv    # 300 条随机正确拍的注意力定位统计
+├── figures/                    # 训练曲线、可靠性图、对比图、Grad-CAM、EDA
+├── notebooks/01_eda.ipynb      # 探索性数据分析
+└── notes/                      # 设计笔记：数据来源、模型选择、可靠性、转诊规则、波形解读等
+```
+
+## 已知限制
+
+1. **仅 CPU、单导联、单心拍**：不利用双导联空间信息，也不利用 RR 节律上下文。S 类（房早）依赖
+   "相对自身节律提前"，单拍输入天然吃亏——patient-wise 召回仅 0.3075，三种子间从 0.065 摆到 0.308。
+2. **未做前瞻性临床验证**：全部指标来自 MIT-BIH 离线回顾性数据，无外部医院数据、无前瞻性试验、
+   无患者级结局（如住院、事件），不能据此宣称临床有效性。
+3. **五类合并可能掩盖细分类**：AAMI 的 N 合并了正常、左/右束支阻滞、交界性逸搏等；Q 合并了起搏与
+   不可分类。同一"N"标签下的束支阻滞临床意义并不等价，本系统无法区分；V 内部也不区分单发、成对、
+   二联律。若临床关心这些细分，需在五类之外另建任务。
+4. **阈值与概率是数据集特定的**：t_lo / t_hi 与温度 T 都拟合在 MIT-BIH 上，换人群、换导联、换采样率
+   必须重新标定；低风险档覆盖率 80% 是按"人工只留 20%"的容量假设定的，实际运营需按复核能力调整。
+5. **低风险档仍有漏诊**：覆盖率 80% 时档内真实异常 7.09%（其中"判成 N 却非 N" 4.46%），放行了
+   26.58% 的异常；若用于筛查，建议把覆盖压到 65–70%（对应档内异常约 5.3%，人工量涨约三倍）。
+6. **热图不是诊断证据**：Grad-CAM 只说明"模型看了哪里"，不说明"医学上为什么"；特征图仅 31 点，
+   时间分辨率约 8 个采样点，不能当精细定位使用。
+7. **拍级分类 ≠ 患者诊断**：房早/室早的临床意义取决于负荷、症状与基础心脏病，需要患者级聚合，
+   本系统未做。
+
+## 复现说明
+
+- 所有数字均来自本仓库 `results/` 下的实测输出，未做人工调整；`notes/calibration_triage_numbers.txt`
+  是阶段 7 脚本运行时自动落盘的原始数值，可用于逐条核对 README 与界面文案。
+- 环境：Windows 11 / Python 3.13.14 / torch 2.7.1+cpu / 4 线程；单条延迟为 batch=1 前向均值（n=54,129）。
+- 界面与 README、规则表共用同一份 `results/triage_rules.csv`，阈值与建议文案三处一致。
+
+## 许可
+
+代码：[MIT](LICENSE)。数据：ODC-By 1.0（见上文引用要求）。
+
+**再次声明：本系统为辅助参考，不替代医生诊断。**
