@@ -1,5 +1,5 @@
 本文件由 src/trust_design.py 自动生成，所有数字均来自真实运行。
-运行时间 2026-12-06 16:38:28，耗时 18.2 s
+运行时间 2026-12-06 19:09:18，耗时 12.6 s
 
 {
   "temperature_ece": 0.7800000000000005,
@@ -26,25 +26,27 @@
   "conf_before": 0.7231199356546909,
   "conf_after": 0.7805079012865929,
   "acc": 0.7302000775924181,
-  "t_lo": 0.86,
+  "t_lo": 0.84,
   "t_hi": 0.95,
-  "cov_low": 0.7995,
-  "cov_mid": 0.0443,
+  "cov_low": 0.791,
+  "cov_mid": 0.0528,
   "cov_high": 0.1562,
-  "miss_low": 0.0709,
+  "miss_low": 0.0695,
   "false_ref": 0.0764,
-  "abn_missed_share": 0.2658,
+  "abn_missed_share": 0.2579,
   "abn_recall_high": 0.6767,
-  "abn_flagged": 0.7342,
-  "p_n_low": 0.14,
-  "pred_n_share_low": 0.8276,
+  "abn_flagged": 0.7421,
+  "p_n_low": 0.16000000000000003,
+  "pred_n_share_low": 0.8365,
   "miss_comp": {
-    "S": 0.0389,
-    "V": 0.0144,
-    "F": 0.0081,
-    "Q": 0.0095
+    "S": 0.039,
+    "V": 0.0133,
+    "F": 0.0082,
+    "Q": 0.0091
   },
   "p_n_high": 0.050000000000000044,
+  "t_lo_select_split": "val",
+  "cov_low_on_select_split": 0.7985,
   "false_ref_sanity_ok": true,
   "cam": [
     {
@@ -157,6 +159,6 @@
       }
     }
   },
-  "timestamp": "2026-12-06 16:38:28",
-  "elapsed_s": 18.2
+  "timestamp": "2026-12-06 19:09:18",
+  "elapsed_s": 12.6
 }

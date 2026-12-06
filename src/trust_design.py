@@ -20,7 +20,8 @@
   1. 温度缩放只在**验证集**上拟合一个标量 T，测试集只做前向，不参与任何拟合；
   2. 风险分数用 s = 1 - P(N|校准后)：N 是"正常节律"，s 即"这一拍不是正常的概率"。
      不直接用 max(p) 分档，因为"高置信的 V"会被 max(p) 判成低风险 —— 临床上恰好相反；
-  3. 三档阈值 = 两个分位点 (t_lo, t_hi)，在测试集上扫全网格，选点规则见 select_operating_point()；
+  3. 三档阈值 = 两个分位点 (t_lo, t_hi)：**只在验证集上扫网格选点**，测试集只做一次性评估；
+     `--select-on test` 仅用于复核"若用测试集选点会偏多少"，不是默认路径；
   4. Grad-CAM 挂最后一层卷积特征图（31 点），与训练同一归一化（baseline），
      实现方式见 notes/波形解读.md 引用的 1D 适配说明。
 
@@ -303,7 +304,7 @@ def scan_grid(score: np.ndarray, pred: np.ndarray, y: np.ndarray,
 
 def select_operating_point(curve: pd.DataFrame, target_cov: float = 0.80,
                            target_p_n_high: float = 0.05) -> tuple[dict, dict]:
-    """两个阈值各由一条**部署侧**约束定下来，都不看测试集标签：
+    """两个阈值各由一条**部署侧**约束定下来，且只用验证集选点，测试集不参与：
 
     ① t_lo（低风险/自动判读）：容量约束。人工复核只留得下 20%，故取覆盖最接近
        target_cov（默认 80%）的那一档 —— 这是任务书要求的运营口径。
@@ -312,6 +313,10 @@ def select_operating_point(curve: pd.DataFrame, target_cov: float = 0.80,
        不用覆盖率定 t_hi：本模型在异常拍上概率极陡（P(N) 大量 < 1e-3），
        用"转诊容量 10%"去切会切到 P(N)<=1e-4 的极端尾巴，把"p=0.99 的室早"挤出高风险档。
     选点只用阈值与覆盖率，漏诊率/误转诊率是**事后的测量**，不参与选点。
+
+    传进来的 curve 必须是**验证集**扫描结果（调用方保证）。覆盖率虽然不用标签，
+    但若用测试集的分数分布去量覆盖率，等于把测试集的分布信息带进超参，
+    最终报出来的"覆盖 80%"就成了构造出来的结果，同集上的漏诊率也会被乐观偏置。
     """
     row_lo = curve.iloc[int(np.argmin(np.abs(curve["cov_low"].to_numpy() - target_cov)))]
     t_lo_sel = float(row_lo["t_lo"])
@@ -527,6 +532,9 @@ def build_argparser() -> argparse.ArgumentParser:
     p.add_argument("--target-p-n-high", type=float, default=0.05,
                    help="高风险档的语义阈值：校准后 P(N) <= 该值才判尽快转诊")
     p.add_argument("--cam-per-class", type=int, default=2, help="每个类别取几条样例做热图")
+    p.add_argument("--select-on", choices=["val", "test"], default="val",
+                   help="阈值选点用的集合：val=验证集（默认，方法学正确）；"
+                        "test=测试集（仅用于复核覆盖率的构造偏置，不应作为报告口径）")
     p.add_argument("--skip-cam", action="store_true")
     return p
 
@@ -596,26 +604,45 @@ def main() -> int:
 
     # ---- 3. 风险分层 ----
     p_te = softmax_np(z_te / T)
-    score = 1.0 - p_te[:, IDX_N]                    # 风险分数 s
+    score = 1.0 - p_te[:, IDX_N]                    # 风险分数 s（测试集，仅用于评估）
+    pred_te = p_te.argmax(1)
+
+    # 选点集与评估集必须分开：t_lo 由覆盖率定，覆盖率虽不依赖标签，
+    # 但用测试集的分数分布去量覆盖率，等于把测试集信息带进超参（同集漏诊率随之乐观偏置）。
+    # 故默认在验证集上选点，测试集只做一次性评估。
+    p_va_cal = softmax_np(z_va / T)
+    score_va = 1.0 - p_va_cal[:, IDX_N]
+    pred_va = p_va_cal.argmax(1)
+
     # s 在两端堆积（N 拍 s≈0，明确异常 s≈1），网格在 0.95 以上加密，便于读出
     # "P(N) <= 0.05" 这条语义阈值附近的覆盖率变化。
     lo_grid = np.round(np.arange(0.00, 0.96, 0.02), 4)
     hi_grid = np.round(np.r_[np.arange(0.00, 0.95, 0.01), np.arange(0.95, 1.0, 0.005)], 4)
-    pred_te = p_te.argmax(1)
-    curve = scan_grid(score, pred_te, y_te, lo_grid, hi_grid)
-    curve.to_csv(out_dir / "triage_curve.csv", index=False, encoding="utf-8")
 
-    op, meta_sel = select_operating_point(curve, args.target_cov, args.target_p_n_high)
+    curve_va = scan_grid(score_va, pred_va, y_va, lo_grid, hi_grid)
+    curve_va.to_csv(out_dir / "triage_curve_val.csv", index=False, encoding="utf-8")
+    curve_te = scan_grid(score, pred_te, y_te, lo_grid, hi_grid)
+    curve_te.to_csv(out_dir / "triage_curve.csv", index=False, encoding="utf-8")
+
+    sel_curve = curve_va if args.select_on == "val" else curve_te
+    op_sel, meta_sel = select_operating_point(sel_curve, args.target_cov, args.target_p_n_high)
+    t_lo, t_hi = float(op_sel["t_lo"]), float(op_sel["t_hi"])
+
+    # 阈值来自选点集，指标一律在测试集上重测（op 只用于报告，不回流选点）
+    op = tier_stats(score, pred_te, y_te, t_lo, t_hi)
     rules = triage_rules_frame(op)
     rules.to_csv(out_dir / "triage_rules.csv", index=False, encoding="utf-8")
 
-    log(f"[3/5] 转诊阈值扫描 {len(curve)} 组 → {out_dir / 'triage_curve.csv'}")
-    log(f"      选点：t_lo={op['t_lo']:.2f}（低风险容量 {args.target_cov:.0%}）"
-        f"  t_hi={op['t_hi']:.2f}（高风险语义 P(N)<={args.target_p_n_high:g}）；"
-        f"误转诊率 sanity {op['false_ref']*100:.1f}% "
-        f"{'通过' if meta_sel['false_ref_sanity_ok'] else '未通过'} ≤25% 检查")
-    log(f"      低风险 {op['cov_low']*100:.1f}% | 中风险 {op['cov_mid']*100:.1f}% | "
-        f"高风险 {op['cov_high']*100:.1f}%")
+    sel_file = (out_dir / "triage_curve_val.csv") if args.select_on == "val" \
+        else (out_dir / "triage_curve.csv")
+    log(f"[3/5] 阈值选点：在{'验证集' if args.select_on == 'val' else '测试集'}上扫描 "
+        f"{len(sel_curve)} 组 → 选点文件 {sel_file}（另一份仅供回看）")
+    log(f"      t_lo={t_lo:.2f}（目标覆盖 {args.target_cov:.0%}，选点集实测 "
+        f"{op_sel['cov_low']*100:.1f}%）  t_hi={t_hi:.2f}（语义 P(N)<={args.target_p_n_high:g}）；"
+        f"测试集误转诊 {op['false_ref']*100:.1f}% "
+        f"{'通过' if op['false_ref'] <= 0.25 else '未通过'} ≤25% 检查")
+    log(f"      测试集实测覆盖：低 {op['cov_low']*100:.1f}% | 中 {op['cov_mid']*100:.1f}% | "
+        f"高 {op['cov_high']*100:.1f}%")
     log(f"      漏诊率（低风险组内异常占比）{op['miss_low']*100:.2f}% = 全部异常拍的 "
         f"{op['abn_missed_share']*100:.2f}%；构成："
         + " ".join(f"{k}:{op[f'miss_low_{k}']*100:.2f}%" for k in ("S", "V", "F", "Q")))
@@ -634,7 +661,9 @@ def main() -> int:
                    "pred_n_share_low": op["pred_n_share_low"],
                    "miss_comp": {k: op[f"miss_low_{k}"] for k in ("S", "V", "F", "Q")},
                    "p_n_high": 1 - op["t_hi"],
-                   "false_ref_sanity_ok": meta_sel["false_ref_sanity_ok"]})
+                   "t_lo_select_split": args.select_on,
+                   "cov_low_on_select_split": op_sel["cov_low"],
+                   "false_ref_sanity_ok": bool(op["false_ref"] <= 0.25)})
 
     # ---- 4. Grad-CAM ----
     cam_rows = []
