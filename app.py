@@ -53,6 +53,7 @@ PROFILE_CSV = BASE / "results" / "system_profile.csv"
 BASE_METRICS = BASE / "results" / "baseline_metrics.csv"
 BASE_LATENCY = BASE / "results" / "baseline_latency_detail.csv"
 RELIABILITY_CSV = BASE / "results" / "reliability_comparison.csv"
+WAVEINFO_CSV = BASE / "results" / "waveinfo_compare.csv"
 SAMPLE_DIR = BASE / "data" / "sample"
 
 CLASSES = ["N", "S", "V", "F", "Q"]           # AAMI EC57 五类，顺序与训练一致
@@ -400,7 +401,8 @@ def analyze(mode: str, sample_choice: str, uploaded: str | None):
 # ---------------------------------------------------------------------------
 def fmt(x, nd=4):
     try:
-        return f"{float(x):.{nd}f}"
+        v = float(x)
+        return f"{v:.{nd}f}" if np.isfinite(v) else "—"
     except Exception:
         return "—"
 
@@ -415,6 +417,15 @@ def build_compare() -> tuple[str, pd.DataFrame, str]:
     p = prof[prof["model"] == "cnn1d"].iloc[0]
     bp = bm[bm["split"] == "patient_wise"].set_index("model")
     e2e = bl[bl["split"] == "patient_wise"].set_index("model") if len(bl) else pd.DataFrame()
+
+    # 同信息量对照（31 维波形统计量 + LR，不含任何 RR）：用于解释与主模型的差异来源
+    if WAVEINFO_CSV.exists():
+        wi = pd.read_csv(WAVEINFO_CSV)
+        row = wi[wi["arm"].astype(str).str.startswith("A1")]
+        auc_wave_lr = float(row["auc"].iloc[0]) if len(row) else float("nan")
+        acc_wave_lr = float(row["acc"].iloc[0]) if len(row) else float("nan")
+    else:
+        auc_wave_lr = acc_wave_lr = float("nan")
 
     rows = [{
         "模型": "主模型 1D-CNN",
@@ -469,8 +480,14 @@ def build_compare() -> tuple[str, pd.DataFrame, str]:
 **降级方案（逻辑回归 / XGBoost，58 维手工特征）**：训练 3.5 分钟、单条推理亚毫秒，端到端（含特征抽取）
 约 {fmt(e2e['e2e_mean_ms'].mean(), 2) if len(e2e) else '—'} ms；在 patient-wise 下准确率反而高于主模型
 （逻辑回归 {fmt(bp.loc['logreg', 'acc'], 3) if 'logreg' in bp.index else '—'}、XGBoost {fmt(bp.loc['xgboost', 'acc'], 3) if 'xgboost' in bp.index else '—'}）。
-原因不是"浅层模型更强"，而是它的特征里有 `rr_prev` / `rr_next` 这类**节律捷径**：室早显著提前，
-单靠前一个 RR 就能捞回一部分 V。`rr_next` 用到了后一拍的位置，**离线可得、实时不可得**，
+原因是两层，不能笼统归为"节律捷径"。**排序层面**：只用波形 31 维统计量、不含任何 RR 的
+逻辑回归，patient-wise AUC 仍有 {fmt(auc_wave_lr, 3)}，高于主模型的 {fmt(m['auc'], 3)}；
+差距集中在起搏拍（Q，AUC 0.60 vs 0.94）与房早（S，0.80 vs 0.90），室早（V）上主模型反而更好（0.93 vs 0.92）。
+把主模型这版 128 维全局平均池化特征接线性头也救不回来（AUC 0.771），说明瓶颈在特征表示而非分类头
+（详见 `notes/同信息量对照.md`、`results/waveinfo_compare.csv`）。
+**判定层面**：在这些波形统计量之外再补上 `rr_prev` / `rr_next` 等节律特征后，准确率从 {fmt(acc_wave_lr, 3)}
+升到 {fmt(bp.loc['logreg', 'acc'], 3) if 'logreg' in bp.index else '—'}，这才是"节律捷径"起作用的位置。
+`rr_next` 用到了后一拍的位置，**离线可得、实时不可得**，
 这是降级方案不能直接当主模型上线的原因；同时它没有波形级注意力，无法回答"模型在看哪一段"。
 
 **适用场景**
