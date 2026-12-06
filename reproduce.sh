@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 一键复现：按 README 顺序跑完四个阶段，纯 CPU，约 35 min。
+# 一键复现：按 README 顺序跑完五个阶段，纯 CPU，约 40 min。
 # 前置：data/processed/metadata.csv 存在；否则脚本会先下载并切分 MIT-BIH（约 10 min）。
 # 超参来源：src/train_cnn.py 的 RECIPE，本脚本不重复写数字。
 set -euo pipefail
@@ -11,17 +11,20 @@ if [ ! -f data/processed/metadata.csv ]; then
   python data/prepare_data.py
 fi
 
-echo "[1/4] 降级方案：HRV/RR 统计特征 + LR / XGBoost"
+echo "[1/5] 降级方案：HRV/RR 统计特征 + LR / XGBoost"
 python src/baseline_hrv.py --fresh
 
-echo "[2/4] 主模型：1D-CNN（RECIPE 默认值 = 交付权重的那套配方）"
+echo "[2/5] 主模型：1D-CNN（RECIPE 默认值 = 交付权重的那套配方）"
 python src/train_cnn.py
 
-echo "[3/4] 可靠性验证：patient-wise vs random 重训对照 + 统计检验"
+echo "[3/5] 可靠性验证：patient-wise vs random 重训对照 + 统计检验"
 python src/reliability_eval.py
 
-echo "[4/4] 校准 + 三档转诊 + 1D Grad-CAM"
+echo "[4/5] 校准 + 三档转诊 + 1D Grad-CAM"
 python src/trust_design.py
+
+echo "[5/5] 同信息量对照：CNN 波形 vs 31 维统计量（含 GAP/GMP 探针）"
+python src/waveinfo_compare.py
 
 echo "完成。产物：models/best_cnn.pt, results/*.csv, figures/*.png"
 echo "启动界面：python app.py  ->  http://127.0.0.1:7860"
