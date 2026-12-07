@@ -3,18 +3,11 @@
 > 输入一段单导联心电的**单拍波形**，输出 AAMI EC57 五类（N/S/V/F/Q）概率、风险等级（低/中/高）、
 > 与等级绑定的转诊建议，以及一张可核对的 **Grad-CAM 波形热图**——纯 CPU、离线、可解释。
 
-![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.7.1%20CPU-EE4C2C?logo=pytorch&logoColor=white)
 ![Gradio](https://img.shields.io/badge/UI-Gradio%205.49-F97316)
 ![License](https://img.shields.io/badge/License-MIT-2ea44f)
 ![Data](https://img.shields.io/badge/Data-ODC--By%201.0-1f6fb4)
-
-<p align="center">
-  <img src="figures/ui_main.png" width="760" alt="辅助判读界面：五类校准概率、风险等级、转诊建议与 Grad-CAM 热图" />
-</p>
-
-上图是真实界面（`python app.py` 后选示例心拍并点「开始判读」）：左栏选输入，右栏给出
-五类校准概率、风险等级与对应转诊建议，下方是波形 + Grad-CAM 热图与五类概率条。
 
 **⚠️ 本系统为辅助参考，不替代医生诊断。** 输出仅为算法提示，最终判读与处置须由具备资质的医师
 结合症状、病史与其他检查决定。
@@ -43,18 +36,9 @@
   附 bootstrap CI、置换检验与机制诊断（患者形态相关度）。
 - **降级方案**：58 维手工特征 + 逻辑回归 / XGBoost，亚毫秒推理，用于算力受限或无 PyTorch 的场景。
 
-另外两个标签页（左：主模型与降级方案的逐项对比；右：方法、数据来源与 7 条已知限制）：
-
-<p align="center">
-  <img src="figures/ui_compare.png" width="440" alt="双模对比页" />
-  <img src="figures/ui_about.png" width="440" alt="关于与局限页" />
-</p>
-
 ## 安装
 
-要求 **Python 3.12+**，纯 CPU，无需 GPU。本机实测 3.13.14；3.12 的官方 wheel 齐全但未在本机实测。
-3.11 及以下装不上（`numpy==2.5.5` / `scipy==1.18.1` / `xgboost==3.4.1` 均要求 `>=3.12`），
-这是依赖的下限，不是代码语法限制。
+要求 **Python 3.13**（实测 3.13.14；3.10–3.12 未验证）。纯 CPU，无需 GPU。
 
 ```bash
 git clone https://github.com/EG126/ecg-beat-triage.git
@@ -65,14 +49,8 @@ pip install -r requirements.txt
 
 - `torch==2.7.1` 默认装 CPU 版即可；若源里体积过大，可先
   `pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu` 再装其余依赖。
-- 仓库**不包含**模型权重与完整数据集：这是课程交付规范的要求（`.gitignore` 首行有注），与体积无关——
-  权重只有 220 KB。已入库的 `results/*.csv` 与 `data/sample/`（14 条示例心拍）足以让界面启动。
-- **缺权重时界面不会崩**：`python app.py` 照常启动，「双模对比」「关于与局限」两页正常可看，
-  「辅助判读」页显示"未找到模型权重"的说明与生成命令（此降级在 `app.py` 的 `load_assets()` 里显式实现）。
-- 想看到**带判读结果**的界面，最短路径（约 15–20 min，不必跑 ①③）：
-  `python data/download_mitdb.py` → `python data/prepare_data.py` →
-  `python src/train_cnn.py` → `python src/trust_design.py`。
-  若已从别处拿到权重文件，直接放到 `models/best_cnn.pt` 并配上 `results/triage_rules.csv` 即可跳过全部四步。
+- 仓库**不包含**模型权重与完整数据集（见 `.gitignore`）。首次运行需按下面顺序产出：
+  数据 → 主模型权重 → 规则表，界面才能工作。
 
 ## 一键运行（4 条命令）
 
@@ -111,17 +89,12 @@ python src/trust_design.py
 >
 > 也可以一条命令跑完整条链路：`bash reproduce.sh`（约 35 min，纯 CPU）。
 
-启动界面（需先有 ② 的 `models/best_cnn.pt` 与 ④ 的 `results/triage_rules.csv`；
-两者缺失时仍可启动，只是「辅助判读」页会显示缺失说明）：
+启动界面（需先有 ② 的 `models/best_cnn.pt` 与 ④ 的 `results/triage_rules.csv`）：
 
 ```bash
-python app.py                              # http://127.0.0.1:7860
-python app.py --port 7861 --share          # 换端口 / 生成公网临时链接
-python app.py --host 0.0.0.0               # 同一局域网用手机/另一台机器访问（演示用）
+python app.py                        # http://127.0.0.1:7860
+python app.py --port 7861 --share    # 换端口 / 生成公网临时链接
 ```
-
-> `--host 0.0.0.0` 会把服务暴露到整个局域网（用 `ipconfig` 查本机 IP 后访问 `http://<IP>:7860`），
-> 只在可信网络、答辩演示时使用；默认 `127.0.0.1` 仅本机可访问。
 
 常用参数：`python src/train_cnn.py --smoke`（每类 10 条冒烟）、
 `python src/reliability_eval.py --smoke`（2 轮小规模自检）、
@@ -225,7 +198,7 @@ python app.py --host 0.0.0.0               # 同一局域网用手机/另一台�
 ```
 .
 ├── app.py                      # ★ 核心交付物：Gradio 三标签页辅助判读界面
-├── requirements.txt            # 固定版本依赖（下限 Python 3.12）
+├── requirements.txt            # 固定版本依赖（Python 3.13）
 ├── LICENSE                     # MIT
 ├── README.md
 ├── data/
