@@ -15,7 +15,7 @@
 三个标签页：
   ① 辅助判读   选示例心跳或上传波形 → 五类概率 + 风险等级 + 转诊建议 + Grad-CAM 热图
   ② 双模对比   主模型 vs 降级方案（准确率 / 单条延迟 / 模型大小 / 适用场景）
-  ③ 关于与局限 系统说明、数据来源、已知限制、论文链接占位
+  ③ 关于与局限 系统说明、数据来源、已知限制、仓库与方法学留档
 
 用法：
     python app.py                     # 默认 http://127.0.0.1:7860
@@ -115,7 +115,9 @@ def load_assets() -> dict:
     if not CKPT.exists():
         a["reason"] = (f"未找到模型权重 `{CKPT.relative_to(BASE)}`。\n\n"
                        "请先运行 `python src/train_cnn.py`（约 3–5 分钟，纯 CPU）生成权重，"
-                       "再重启本界面。仓库按课程要求不提交模型权重。")
+                       "再重启本界面。仓库按课程要求不提交模型权重。\n\n"
+                       "若已有权重文件（约 220 KB），直接放到 `models/best_cnn.pt` 后重启即可，"
+                       "无需重新训练；此时「双模对比」「关于与局限」两页不受影响，可正常查看。")
         return a
     if not TRIAGE_CSV.exists():
         a["reason"] = (f"未找到转诊规则 `{TRIAGE_CSV.relative_to(BASE)}`。\n\n"
@@ -593,9 +595,9 @@ def build_about() -> str:
 
 ## 六、论文与仓库
 
-- 课程论文（系统设计型）：`论文.md` / `论文.docx`（占位，待补）
-- 论文在线链接：<!-- TODO: 答辩后补充公开链接 -->
-- 仓库：<!-- TODO: 补充 GitHub / Gitee 链接 -->
+- 仓库：<https://github.com/EG126/ecg-beat-triage>（MIT 许可；代码 + 全部 `results/` 产物）
+- 方法学留档：`notes/`（泄漏量化、转诊规则、同信息量对照、校准取舍），正文数字均可回溯到 `results/*.csv`
+- 课程论文：随课程单独提交，不在本仓库内；文中引用的指标与仓库产物逐项一致
 - 复现全部数字：见 `README.md` 的"一键运行"四条命令与 `results/` 下的 csv/txt。
 """
 
@@ -652,7 +654,8 @@ def build_ui() -> gr.Blocks:
                             btn = gr.Button("开始判读", variant="primary")
                             btn_rand = gr.Button("随机换一条示例")
                         gr.Markdown(
-                            "**性能说明（本仓库实测，patient-wise 测试集 54,129 拍 / 24 位患者）**\n\n"
+                            "**性能说明（本权重 = seed 42 单次；patient-wise 测试集 54,129 拍 / 24 位患者；"
+                            "3 种子均值见 README 主表）**\n\n"
                             + _perf_line()
                         )
                     with gr.Column(scale=6):
