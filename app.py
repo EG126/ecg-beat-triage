@@ -15,7 +15,7 @@
 三个标签页：
   ① 辅助判读   选示例心跳或上传波形 → 五类概率 + 风险等级 + 转诊建议 + Grad-CAM 热图
   ② 双模对比   主模型 vs 降级方案（准确率 / 单条延迟 / 模型大小 / 适用场景）
-  ③ 关于与局限 系统说明、数据来源、已知限制、论文链接占位
+  ③ 关于与局限 系统说明、数据来源、评估口径与已知限制
 
 用法：
     python app.py                     # 默认 http://127.0.0.1:7860
@@ -245,47 +245,78 @@ def setup_cn_font() -> None:
 def plot_result(res: dict, wave_mv: np.ndarray) -> plt.Figure:
     """上：波形 + Grad-CAM 热图（R 峰、QRS 区标注）；下：五类校准概率。"""
     setup_cn_font()
+    paper = "#FFFFFF"
+    ink = "#17252B"
+    sub = "#56666B"
+    faint = "#7B898D"
+    rule = "#DCE3E1"
+    teal = "#0C6B64"
+    muted = "#CBD5D2"
+    plt.rcParams.update({
+        "axes.edgecolor": rule, "axes.linewidth": 0.8,
+        "axes.labelcolor": sub, "text.color": ink,
+        "xtick.color": faint, "ytick.color": faint,
+    })
     cmap = LinearSegmentedColormap.from_list(
-        "cam", ["#08306b", "#2c7fb8", "#7fcdbb", "#ffffb2", "#fd8d3c", "#d7301f"])
-    fig = plt.figure(figsize=(8.4, 5.4), dpi=130)
-    gs = fig.add_gridspec(2, 1, height_ratios=[2.5, 1.0], hspace=0.45)
+        "cam", [paper, "#CFE9E4", "#8FC9C0", teal])
+    fig = plt.figure(figsize=(9.4, 5.15), dpi=150)
+    fig.patch.set_facecolor(paper)
+    gs = fig.add_gridspec(2, 1, height_ratios=[2.5, 1.0], hspace=0.60,
+                          left=0.08, right=0.925, top=0.89, bottom=0.12)
 
     ax = fig.add_subplot(gs[0])
+    ax.set_facecolor(paper)
     t = np.arange(WIN_LEN)
     lo, hi = float(wave_mv.min()) - 0.12, float(wave_mv.max()) + 0.12
     rgba = cmap(np.clip(res["cam"], 0, 1))
-    rgba[..., 3] = np.clip(res["cam"], 0, 1) ** 0.7 * 0.85
+    rgba[..., 3] = np.clip(res["cam"], 0, 1) ** 0.7 * 0.82
     ax.imshow(rgba[None, :, :], aspect="auto", extent=(0, WIN_LEN - 1, lo, hi),
               origin="lower", zorder=0, interpolation="bilinear")
-    ax.plot(t, wave_mv, color="#111111", lw=1.2, zorder=3)
+    ax.plot(t, wave_mv, color=ink, lw=1.25, zorder=3)
 
     hw = qrs_half_width(res["pred"])
-    ax.axvspan(WIN_PRE - hw, WIN_PRE + hw, color="0.45", alpha=0.07, zorder=1)
-    ax.axvline(WIN_PRE, color="#2e7d32", ls="--", lw=1.2, zorder=4)
-    ax.text(WIN_PRE + 4, hi - 0.10 * (hi - lo), "R 峰", color="#2e7d32", fontsize=9, va="top")
-    ax.text(WIN_PRE - hw + 3, lo + 0.03 * (hi - lo), f"QRS 区（±{hw / FS * 1000:.0f} ms）",
-            fontsize=8, color="0.30", va="bottom")
+    ax.axvspan(WIN_PRE - hw, WIN_PRE + hw, color=sub, alpha=0.06, zorder=1)
+    ax.axvline(WIN_PRE, color=teal, ls=(0, (4, 3)), lw=1.0, zorder=4)
+    ax.text(WIN_PRE + 4, hi - 0.08 * (hi - lo), "R 峰", color=teal, fontsize=9, va="top")
+    ax.text(WIN_PRE - hw + 3, lo + 0.02 * (hi - lo), f"QRS ±{hw / FS * 1000:.0f} ms",
+            fontsize=8.5, color=faint, va="bottom")
     ax.set_xlim(0, WIN_LEN - 1)
     ax.set_ylim(lo, hi)
-    ax.set_xlabel("采样点（360 Hz，0 = R 峰前 250 ms）")
-    ax.set_ylabel("幅值（mV，减基线后）")
-    ax.set_title(f"波形与 Grad-CAM 注意力（预测 {CLASSES[res['pred']]}，"
-                 f"p={res['probs'][res['pred']]:.3f}，风险等级：{res['tier']}）", fontsize=11)
+    ax.set_xlabel("采样点（360 Hz；0 = R 峰前 250 ms）", fontsize=9)
+    ax.set_ylabel("幅值 mV（减基线）", fontsize=9)
+    ax.set_title(f"波形与 Grad-CAM 注意力  /  预测 {CLASSES[res['pred']]} "
+                 f"(p={res['probs'][res['pred']]:.3f})  /  {res['tier']}",
+                 fontsize=10.5, loc="left", pad=10, color=sub)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    ax.tick_params(labelsize=8.5, length=3)
+    ax.grid(axis="y", color=rule, ls=":", lw=0.65, alpha=0.9)
+    ax.set_axisbelow(True)
+
     sm = plt.cm.ScalarMappable(cmap=cmap, norm=plt.Normalize(0, 1))
-    cb = fig.colorbar(sm, ax=ax, pad=0.015, fraction=0.035)
-    cb.set_label("Grad-CAM 权重", fontsize=8.5)
+    cb = fig.colorbar(sm, ax=ax, pad=0.012, fraction=0.022, aspect=26)
+    cb.set_label("Grad-CAM", fontsize=8, color=faint)
+    cb.ax.tick_params(labelsize=7.5, length=2, colors=faint)
+    cb.outline.set_visible(False)
 
     axb = fig.add_subplot(gs[1])
-    names = [CLASS_CN[c].split(" ")[0] for c in CLASSES]
-    colors = ["#c0392b" if i == res["pred"] else "#95a5a6" for i in range(len(CLASSES))]
-    axb.barh(names, res["probs"], color=colors, height=0.62)
-    for i, p in enumerate(res["probs"]):
-        axb.text(p + 0.015, i, f"{p:.3f}", va="center", fontsize=9)
-    axb.set_xlim(0, 1.16)
-    axb.set_xlabel("校准后概率（温度缩放 T=%.2f）" % ASSETS["T"])
-    axb.set_title("五类概率（AAMI EC57：N / S / V / F / Q）", fontsize=10)
-    axb.grid(alpha=0.25, ls=":", axis="x")
+    axb.set_facecolor(paper)
+    fill = [teal if i == res["pred"] else muted for i in range(len(CLASSES))]
+    axb.barh(CLASSES, res["probs"], color=fill, height=0.52, zorder=2)
+    for i, v in enumerate(res["probs"]):
+        axb.text(v + 0.012, i, f"{v:.3f}", va="center", fontsize=8.5,
+                 color=ink if i == res["pred"] else faint,
+                 fontweight="bold" if i == res["pred"] else "normal")
+    axb.set_xlim(0, 1.10)
+    axb.set_xlabel(f"校准后概率（温度缩放 T={ASSETS['T']:.2f}）", fontsize=9)
+    axb.set_yticks(range(len(CLASSES)))
+    axb.set_yticklabels(CLASSES, fontsize=9)
     axb.invert_yaxis()
+    for s in ("top", "right", "left"):
+        axb.spines[s].set_visible(False)
+    axb.tick_params(labelsize=8.5, length=0)
+    axb.grid(axis="x", color=rule, ls=":", lw=0.65, alpha=0.9)
+    axb.set_axisbelow(True)
     return fig
 
 
@@ -328,9 +359,10 @@ def read_uploaded(path: str | None) -> np.ndarray:
 
 
 def analyze(mode: str, sample_choice: str, uploaded: str | None):
-    """返回 (结论 Markdown, 图, 概率标签, 明细表)。"""
+    """返回 (判读结果卡 HTML, 图)。"""
     if not ASSETS["ok"]:
-        return ASSETS["reason"], None, None, None
+        return (f'<div class="rp-report"><div class="rp-empty"><h3>缺少模型权重</h3>'
+                f'<p>{ASSETS["reason"].replace(chr(10), "<br>")}</p></div></div>'), gr.update(visible=False)
 
     # ---- 取波形 ----
     if mode == "示例心跳":
@@ -354,46 +386,10 @@ def analyze(mode: str, sample_choice: str, uploaded: str | None):
     p = res["probs"]
     pred = CLASSES[res["pred"]]
 
-    # 结论区：阈值、条件、建议文案全部取自 results/triage_rules.csv
-    head = (f"### 判读结果：**{pred}**（{CLASS_CN[pred]}）\n\n"
-            f"| 项目 | 数值 |\n|---|---|\n"
-            f"| 风险分数 s = 1 − P(N) | **{res['score']:.4f}** |\n"
-            f"| 风险等级 | **{res['tier']}** |\n"
-            f"| 判读条件（来自 triage_rules.csv） | {row['condition']} |\n"
-            f"| 该档覆盖率（测试集实测） | {row['coverage'] * 100:.1f}% |\n"
-            f"| 输入来源 | {src} |\n"
-            f"| 前一拍 RR 间期 | {rr_txt} |\n")
-
-    action = (f"\n#### 转诊建议\n\n> {row['action']}\n\n"
-              f"*规则依据：{row['rationale']}*\n")
-
-    # 概率明细
-    prob_lines = "\n".join(
-        f"| {CLASS_CN[c]} | {p[i]:.4f} |" for i, c in enumerate(CLASSES))
-    detail = (f"\n#### 五类校准概率\n\n| 类别 | 概率 |\n|---|---|\n{prob_lines}\n")
-
-    # Grad-CAM 说明：把"注意力落在哪"讲清楚，并给出统计基线（阶段 7 实测）
-    cam_txt = (f"\n#### Grad-CAM 依据\n\n"
-               f"- 特征图长度 {res['cam_len']} 点（252 点经 3 次池化），热图已上采样到 252 点仅为叠图，"
-               f"时间分辨率约 8 个原始采样点；\n"
-               f"- 注意力峰值偏移 **{res['peak_offset_ms']:+.0f} ms**（相对 R 峰），"
-               f"QRS 区内权重占比 **{res['mass_in_qrs'] * 100:.0f}%**；\n"
-               f"- 参考：阶段 7 在 300 条随机正确心拍上，峰值落在 QRS 窗内的比例为 "
-               f"{CAM_STATS['share_peak_in_qrs'] * 100:.1f}%，QRS 窗内权重均值 "
-               f"{CAM_STATS['mean_qrs_mass']:.3f}（窗宽占比 {CAM_STATS['mean_qrs_window_share']:.3f}）。"
-               f"热图用于让医师独立复核判断依据，不构成诊断证据。\n")
-
-    if truth is not None:
-        ok = "一致" if truth == pred else "**不一致**"
-        detail += f"\n> 示例的真实标注为 **{truth}**，与模型判断{ok}。\n"
-
-    conclusion = head + action + detail + cam_txt + f"\n---\n{DISCLAIMER}"
-
+    # 结果卡：阈值、条件、建议文案全部取自 results/triage_rules.csv
+    conclusion = report_html(res, src, truth, rr_txt, row)
     fig = plot_result(res, res["xn"])
-    labels = {CLASS_CN[c]: float(p[i]) for i, c in enumerate(CLASSES)}
-    table = pd.DataFrame({"类别": [CLASS_CN[c] for c in CLASSES],
-                          "校准后概率": [round(float(v), 4) for v in p]})
-    return conclusion, fig, labels, table
+    return conclusion, gr.update(value=fig, visible=True)
 
 
 # ---------------------------------------------------------------------------
@@ -407,6 +403,83 @@ def fmt(x, nd=4):
         return "—"
 
 
+TIER_CLS = {"低风险": "low", "中风险": "mid", "高风险": "high"}
+
+
+def report_html(res: dict, src: str, truth, rr_txt: str, row: pd.Series) -> str:
+    """按“结论 → 证据 → 方法学脚注”组织单次判读报告。"""
+    tier, pred = res["tier"], CLASSES[res["pred"]]
+    p = res["probs"]
+    cls = TIER_CLS.get(tier, "mid")
+
+    rows = []
+    for i, c in enumerate(CLASSES):
+        v = float(p[i])
+        on = " on" if i == res["pred"] else ""
+        rows.append(
+            f'<div class="rp-prow{on}"><span class="k">{c}</span>'
+            f'<span class="track"><span class="fill" style="width:{v * 100:.2f}%"></span></span>'
+            f'<span class="v">{v:.4f}</span></div>')
+
+    truth_txt = '<span class="rp-na">无标注</span>'
+    if truth is not None:
+        same = truth == pred
+        truth_txt = (f'<span class="{"rp-match" if same else "rp-mismatch"}">{truth} · '
+                     f'{"一致" if same else "不一致"}</span>')
+
+    return f"""
+<div class="rp-report {cls}">
+  <section class="rp-decision">
+    <div class="rp-decision-main">
+      <span class="rp-label">三档转诊结论</span>
+      <div class="rp-tierline"><strong class="rp-tier">{tier}</strong><span>{row['condition']}</span></div>
+      <p class="rp-action">{row['action']}</p>
+    </div>
+    <div class="rp-pred">
+      <span class="rp-label">模型预测类别</span>
+      <strong class="rp-class">{pred}</strong>
+      <span class="rp-class-cn">{CLASS_CN[pred][2:]}</span>
+      <span class="rp-p">校准概率 <b>{float(p[res['pred']]):.3f}</b></span>
+    </div>
+  </section>
+
+  <section class="rp-evidence">
+    <div class="rp-section-head"><h3>判读证据</h3><span>五类概率 · 温度缩放 T={ASSETS['T']:.2f}</span></div>
+    <div class="rp-evidence-grid">
+      <div class="rp-probs">{''.join(rows)}</div>
+      <dl class="rp-keyfacts">
+        <div><dt>风险分数 s = 1 − P(N)</dt><dd>{res['score']:.4f}</dd></div>
+        <div><dt>该档覆盖率 · 测试集</dt><dd>{row['coverage'] * 100:.1f}%</dd></div>
+        <div><dt>示例真实标注</dt><dd>{truth_txt}</dd></div>
+      </dl>
+    </div>
+    <div class="rp-cam-brief"><span>下图热图定位</span> 峰值相对 R 峰
+      <b>{res['peak_offset_ms']:+.0f} ms</b>，QRS 窗内权重占比 <b>{res['mass_in_qrs'] * 100:.0f}%</b>。
+    </div>
+  </section>
+
+  <details class="rp-details">
+    <summary>输入与规则明细</summary>
+    <dl class="rp-facts">
+      <div class="rp-fact wide"><dt>输入来源</dt><dd>{src}</dd></div>
+      <div class="rp-fact"><dt>前一拍 RR 间期</dt><dd>{rr_txt}</dd></div>
+      <div class="rp-fact"><dt>判读条件</dt><dd>{row['condition']}</dd></div>
+      <div class="rp-fact wide"><dt>规则依据</dt><dd>{row['rationale']}</dd></div>
+    </dl>
+  </details>
+  <details class="rp-details">
+    <summary>方法学与热图限制</summary>
+    <div class="rp-method">特征图仅 {res['cam_len']} 点（经 3 次池化），上采样到 {WIN_LEN} 点只为叠图，
+      时间分辨率约 {WIN_LEN // max(res['cam_len'], 1)} 个原始采样点。参考：300 条随机正确心拍上，峰值落入 QRS 窗的比例
+      {CAM_STATS['share_peak_in_qrs'] * 100:.1f}%，窗内权重均值 {CAM_STATS['mean_qrs_mass']:.3f}
+      （窗宽占比 {CAM_STATS['mean_qrs_window_share']:.3f}）。热图只说明模型关注的位置，供医师独立复核，不构成诊断证据。</div>
+  </details>
+  <div class="rp-foot"><b>辅助参考，不替代医生诊断。</b>
+    最终判读与处置须由具备资质的医师结合症状、病史与其他检查决定。</div>
+</div>
+"""
+
+
 def build_compare() -> tuple[str, pd.DataFrame, str]:
     prof = pd.read_csv(PROFILE_CSV)
     main = pd.read_csv(MAIN_CSV)
@@ -417,83 +490,115 @@ def build_compare() -> tuple[str, pd.DataFrame, str]:
     p = prof[prof["model"] == "cnn1d"].iloc[0]
     bp = bm[bm["split"] == "patient_wise"].set_index("model")
     e2e = bl[bl["split"] == "patient_wise"].set_index("model") if len(bl) else pd.DataFrame()
+    rc = pd.read_csv(RELIABILITY_CSV)
+    pw = rc[rc["split"] == "patient_wise"]
+    rd = rc[rc["split"] == "random"]
+    auc_pw_mean, auc_pw_std = pw["auc"].mean(), pw["auc"].std(ddof=1)
+    auc_rd_mean, auc_rd_std = rd["auc"].mean(), rd["auc"].std(ddof=1)
+    s_recall_mean = pw["s_recall"].mean()
+    s_recall_lo, s_recall_hi = pw["s_recall"].min(), pw["s_recall"].max()
 
     # 同信息量对照（31 维波形统计量 + LR，不含任何 RR）：用于解释与主模型的差异来源
-    if WAVEINFO_CSV.exists():
-        wi = pd.read_csv(WAVEINFO_CSV)
-        row = wi[wi["arm"].astype(str).str.startswith("A1")]
-        auc_wave_lr = float(row["auc"].iloc[0]) if len(row) else float("nan")
-        acc_wave_lr = float(row["acc"].iloc[0]) if len(row) else float("nan")
-    else:
-        auc_wave_lr = acc_wave_lr = float("nan")
+    wi = pd.read_csv(WAVEINFO_CSV)
+    row = wi[wi["arm"].astype(str).str.startswith("A1")]
+    auc_wave_lr = float(row["auc"].iloc[0]) if len(row) else float("nan")
+    acc_wave_lr = float(row["acc"].iloc[0]) if len(row) else float("nan")
+    c_row = wi[wi["arm"].astype(str).str.startswith("C ")]
+    auc_cnn_probe = float(c_row["auc"].iloc[0]) if len(c_row) else float("nan")
+    per = pd.read_csv(BASE / "results" / "waveinfo_perclass.csv")
 
-    rows = [{
-        "模型": "主模型 1D-CNN",
-        "角色": "主推理（形态学 + 可解释）",
-        "准确率": fmt(m["acc"]),
-        "宏平均 AUC": fmt(m["auc"]),
-        "Macro-F1": fmt(m["f1_macro"]),
-        "单条推理延迟": f"{fmt(p['latency_ms'], 3)} ms（p95 {fmt(p['latency_p95_ms'], 3)}）",
-        "端到端延迟（含特征抽取）": "—",
-        "模型大小": f"{fmt(p['model_file_mb'], 2)} MB",
-        "参数量": f"{int(p['params']):,}",
-    }]
-    for name, label in (("logreg", "降级方案 逻辑回归"), ("xgboost", "降级方案 XGBoost")):
+    def _class_auc(prefix: str, cls: str) -> float:
+        q = per[per["arm"].astype(str).str.startswith(prefix) & (per["class"] == cls)]
+        return float(q["auc_ovr"].iloc[0]) if len(q) else float("nan")
+
+    # 表格用自建 HTML：7 列在 1240px 容器里放得下，模型名与角色分两行，避免 Gradio 表格折行
+    def _tr(name: str, role: str, auc: str, acc: float, f1: float,
+            lat: float, lat_p95: float, e2e: str, size: str, size_sub: str,
+            main: bool = False) -> str:
+        cls = ' class="main"' if main else ""
+        b = (lambda s: f"<b>{s}</b>") if main else (lambda s: s)
+        return (
+            f'<tr{cls}><td class="model">{name}<span>{role}</span></td>'
+            f'<td class="n">{b(auc)}</td>'
+            f'<td class="n">{b(fmt(acc))}</td>'
+            f'<td class="n">{b(fmt(f1))}</td>'
+            f'<td class="n">{fmt(lat, 3)} ms<span>p95 {fmt(lat_p95, 3)}</span></td>'
+            f'<td class="n">{e2e}</td>'
+            f'<td class="n">{size}<span>{size_sub}</span></td></tr>')
+
+    auc_main_txt = f"{auc_pw_mean:.4f} ± {auc_pw_std:.4f}"
+    trs = [_tr("1D-CNN", "主推理 · 形态学 + 可解释", auc_main_txt, float(m["acc"]),
+              float(m["f1_macro"]), float(p["latency_ms"]), float(p["latency_p95_ms"]),
+              "—", f"{fmt(p['model_file_mb'], 2)} MB", f"{int(p['params']):,} 参数", main=True)]
+    for name, label in (("logreg", "逻辑回归"), ("xgboost", "XGBoost")):
         if name not in bp.index:
             continue
         b = bp.loc[name]
-        lat = f"{fmt(b['latency_ms'], 3)} ms（p95 {fmt(b['latency_p95_ms'], 3)}）"
         e = e2e.loc[name] if name in getattr(e2e, "index", []) else None
-        e_txt = (f"{fmt(e['e2e_mean_ms'], 2)} ms（p95 {fmt(e['e2e_p95_ms'], 2)}）"
+        e_txt = (f"{fmt(e['e2e_mean_ms'], 2)} ms<span>p95 {fmt(e['e2e_p95_ms'], 2)}</span>"
                  if e is not None else "—")
-        rows.append({
-            "模型": label,
-            "角色": "降级兜底（节律 + 统计特征）",
-            "准确率": fmt(b["acc"]),
-            "宏平均 AUC": fmt(b["auc"]),
-            "Macro-F1": fmt(b["f1_macro"]),
-            "单条推理延迟": lat,
-            "端到端延迟（含特征抽取）": e_txt,
-            "模型大小": "未记录（仓库未保存基线权重）",
-            "参数量": "58 维手工特征",
-        })
-    table = pd.DataFrame(rows)
+        trs.append(_tr(f"降级 · {label}", "节律 + 统计特征，无波形注意力",
+                       fmt(b["auc"]), float(b["acc"]), float(b["f1_macro"]),
+                       float(b["latency_ms"]), float(b["latency_p95_ms"]),
+                       e_txt, "未入库", "手工特征"))
 
-    rel_txt = ""
-    if RELIABILITY_CSV.exists():
-        rc = pd.read_csv(RELIABILITY_CSV)
-        pw = rc[rc["split"] == "patient_wise"]["auc"]
-        rd = rc[rc["split"] == "random"]["auc"]
-        rel_txt = (f"**可靠性口径**：上表主模型数字来自 patient-wise 划分（24 位未参与训练的患者、"
-                   f"{int(p['latency_n']):,} 拍）。同一配方在随机划分下 AUC 会升到 "
-                   f"{rd.mean():.3f}（{len(rd)} 个种子），但那是患者泄漏造成的虚高；"
-                   f"patient-wise 三种子均值为 {pw.mean():.3f} ± {pw.std(ddof=1):.3f}，对外只引用后者。\n")
+    table = ('<div class="rp-table"><table class="rp-mtable"><thead><tr>'
+             '<th>模型</th><th class="n">AUC</th><th class="n">ACC</th><th class="n">Macro-F1</th>'
+             '<th class="n">单条延迟</th><th class="n">端到端</th><th class="n">规模</th>'
+             "</tr></thead><tbody>" + "".join(trs) + "</tbody></table></div>")
+
+    rel_txt = (f"主模型行 AUC 为 patient-wise {len(pw)} 种子均值 ± 标准差；"
+               f"同一配方在随机划分下为 {auc_rd_mean:.4f} ± {auc_rd_std:.4f}"
+               f"（{len(rd)} 个种子），差异来自患者泄漏，不对外引用随机划分结果。")
+    train_min = float(p["train_time_s"]) / 60
 
     note = f"""
 ### 怎么读这张表
 
-**主模型（1D-CNN）**：{int(p['params']):,} 参数、{fmt(p['model_file_mb'], 2)} MB、单条 {fmt(p['latency_ms'], 3)} ms。
-输入只有单导联 252 点波形，不依赖 RR 间期，因此可以逐拍独立判读、可离线部署在普通笔记本上；
-最后一层特征图 (128×31) 直接支撑 1D Grad-CAM，这是本系统"给出可核对依据"的基础。
-代价是 patient-wise 下 AUC 只有 {fmt(m['auc'], 3)}，S 类召回 {fmt(m['s_recall'], 3)}——跨患者泛化有限。
+#### 主模型（1D-CNN）
 
-**降级方案（逻辑回归 / XGBoost，58 维手工特征）**：训练 3.5 分钟、单条推理亚毫秒，端到端（含特征抽取）
-约 {fmt(e2e['e2e_mean_ms'].mean(), 2) if len(e2e) else '—'} ms；在 patient-wise 下准确率反而高于主模型
-（逻辑回归 {fmt(bp.loc['logreg', 'acc'], 3) if 'logreg' in bp.index else '—'}、XGBoost {fmt(bp.loc['xgboost', 'acc'], 3) if 'xgboost' in bp.index else '—'}）。
-原因是两层，不能笼统归为"节律捷径"。**排序层面**：只用波形 31 维统计量、不含任何 RR 的
-逻辑回归，patient-wise AUC 仍有 {fmt(auc_wave_lr, 3)}，高于主模型的 {fmt(m['auc'], 3)}；
-差距集中在起搏拍（Q，AUC 0.60 vs 0.94）与房早（S，0.80 vs 0.90），室早（V）上主模型反而更好（0.93 vs 0.92）。
-把主模型这版 128 维全局平均池化特征接线性头也救不回来（AUC 0.771），说明瓶颈在特征表示而非分类头
-（详见 `notes/同信息量对照.md`、`results/waveinfo_compare.csv`）。
-**判定层面**：在这些波形统计量之外再补上 `rr_prev` / `rr_next` 等节律特征后，准确率从 {fmt(acc_wave_lr, 3)}
+{int(p['params']):,} 参数、{fmt(p['model_file_mb'], 2)} MB、单条 {fmt(p['latency_ms'], 3)} ms。
+输入只有单导联 {WIN_LEN} 点波形，不依赖 RR 间期，因此可以逐拍独立判读、可离线部署在普通笔记本上；
+最后一层特征图直接支撑 1D Grad-CAM，这是本系统"给出可核对依据"的基础。
+
+代价是 patient-wise 下 AUC 为 {auc_pw_mean:.4f}，S 类召回三种子均值 {s_recall_mean:.3f}
+（范围 {s_recall_lo:.3f}–{s_recall_hi:.3f}）——跨患者泛化有限。
+
+#### 降级方案（逻辑回归 / XGBoost，手工统计特征）
+
+本权重训练 {train_min:.1f} 分钟、单条推理亚毫秒，端到端（含特征抽取）约
+{fmt(e2e['e2e_mean_ms'].mean(), 2) if len(e2e) else '—'} ms。
+在 patient-wise 下准确率反而高于主模型：逻辑回归
+{fmt(bp.loc['logreg', 'acc'], 3) if 'logreg' in bp.index else '—'}、
+XGBoost {fmt(bp.loc['xgboost', 'acc'], 3) if 'xgboost' in bp.index else '—'}。
+原因分两层，不能笼统归为"节律捷径"。
+
+#### 第一层：排序能力
+
+只用波形统计量、不含任何 RR 的逻辑回归，patient-wise AUC 仍有 {fmt(auc_wave_lr, 3)}，
+高于主模型的 {auc_pw_mean:.3f}。差距集中在起搏拍（Q，AUC {fmt(_class_auc('B ', 'Q'), 3)} vs
+{fmt(_class_auc('A1', 'Q'), 3)}）与房早（S，{fmt(_class_auc('B ', 'S'), 3)} vs
+{fmt(_class_auc('A1', 'S'), 3)}）；室早（V）上主模型为 {fmt(_class_auc('B ', 'V'), 3)}，
+对照为 {fmt(_class_auc('A1', 'V'), 3)}。
+
+把主模型这版全局平均池化特征接线性头也救不回来（AUC {fmt(auc_cnn_probe, 3)}），
+说明瓶颈在特征表示而非分类头（详见 `notes/同信息量对照.md`、`results/waveinfo_compare.csv`）。
+
+#### 第二层：判定能力
+
+在这些波形统计量之外再补上 `rr_prev` / `rr_next` 等节律特征后，准确率从 {fmt(acc_wave_lr, 3)}
 升到 {fmt(bp.loc['logreg', 'acc'], 3) if 'logreg' in bp.index else '—'}，这才是"节律捷径"起作用的位置。
-`rr_next` 用到了后一拍的位置，**离线可得、实时不可得**，
-这是降级方案不能直接当主模型上线的原因；同时它没有波形级注意力，无法回答"模型在看哪一段"。
 
-**适用场景**
-- 主模型：需要形态学判读与可解释依据的场景（基层筛查、转诊前初判、教学演示），单导联、CPU、离线；
-- 降级方案：算力或依赖受限（无 PyTorch）、只求"节律异常粗筛"的场景，或作为主模型的对照基线；
+`rr_next` 用到了后一拍的位置，**离线可得、实时不可得**，这是降级方案不能直接当主模型上线的原因；
+同时它没有波形级注意力，无法回答"模型在看哪一段"。
+
+#### 适用场景
+
+- **主模型**：需要形态学判读与可解释依据的场景（基层筛查、转诊前初判、教学演示），单导联、CPU、离线；
+- **降级方案**：算力或依赖受限（无 PyTorch）、只求"节律异常粗筛"的场景，或作为主模型的对照基线；
   若实时使用，必须去掉 `rr_next` 并重新标定阈值。
+
+#### 可靠性口径
 
 {rel_txt}
 """
@@ -509,58 +614,65 @@ def build_about() -> str:
     cal = pd.read_csv(CALIB_CSV)
     cb = cal[(cal["split"] == "test") & (cal["stage"] == "before")].iloc[0]
     ca = cal[(cal["split"] == "test") & (cal["stage"] == "after_ece")].iloc[0]
+    rel = pd.read_csv(RELIABILITY_CSV)
+    pw = rel[rel["split"] == "patient_wise"]
+    auc_mean, auc_std = pw["auc"].mean(), pw["auc"].std(ddof=1)
+    f1_mean, mcc_mean = pw["f1_macro"].mean(), pw["mcc"].mean()
+    s_lo, s_hi = pw["s_recall"].min(), pw["s_recall"].max()
+    test_n = int(prof["latency_n"])
+    n_samples = len(SAMPLES)
 
     # 缺权重 / 缺规则表时界面仍要能打开，这里只降级文案，不抛异常
     if ASSETS.get("ok") and len(RULES):
         rl = RULES.set_index("tier")
         T_txt = f"{ASSETS['T']:.2f}"
+        low = rl.loc["低风险"]
         triage_md = (
-            f"- 三档阈值：t_lo = {ASSETS['t_lo']:.2f}、t_hi = {ASSETS['t_hi']:.2f}，覆盖率\n"
-            f"  低 {float(rl.loc['低风险', 'coverage']) * 100:.1f}% / "
+            f"- 三档阈值：t_lo = {ASSETS['t_lo']:.2f}、t_hi = {ASSETS['t_hi']:.2f}；"
+            f"覆盖率 低 {float(low['coverage']) * 100:.1f}% / "
             f"中 {float(rl.loc['中风险', 'coverage']) * 100:.1f}% / "
-            f"高 {float(rl.loc['高风险', 'coverage']) * 100:.1f}%，\n"
-            f"  低风险档内真实异常 {float(rl.loc['低风险', 'miss_rate_in_tier']) * 100:.2f}%，"
+            f"高 {float(rl.loc['高风险', 'coverage']) * 100:.1f}%。\n"
+            f"- 低风险档内真实异常 {float(low['miss_rate_in_tier']) * 100:.2f}%；"
             f"高风险档误转诊 {float(rl.loc['高风险', 'false_referral_in_tier']) * 100:.2f}%。"
         )
-        miss_md = (f"5. **低风险档仍有漏诊**：覆盖率 80% 时档内真实异常 "
-                   f"{float(rl.loc['低风险', 'miss_rate_in_tier']) * 100:.2f}%"
-                   f"（其中\"判成 N 却非 N\" {float(rl.loc['低风险', 'miss_wrong_in_tier']) * 100:.2f}%），"
-                   f"放行了全部异常的 {float(rl.loc['低风险', 'abn_share_of_all']) * 100:.1f}%；"
-                   f"若用于筛查，建议把覆盖压到 65–70%。")
+        miss_md = (f"5. **低风险档仍有漏诊**：当前覆盖率 {float(low['coverage']) * 100:.1f}%，"
+                   f"档内真实异常 {float(low['miss_rate_in_tier']) * 100:.2f}%"
+                   f"（其中判成 N 却非 N 为 {float(low['miss_wrong_in_tier']) * 100:.2f}%），"
+                   f"放行了全部异常的 {float(low['abn_share_of_all']) * 100:.1f}%。"
+                   f"若用于筛查，应进一步压低低风险档的放行比例。")
     else:
-        T_txt = "0.78（待生成）"
+        T_txt = "未加载"
         triage_md = ("- 三档阈值：**未加载** `results/triage_rules.csv`，"
                      "请先运行 `python src/trust_design.py` 生成阈值与建议文案。")
-        miss_md = ("5. **低风险档仍有漏诊**：覆盖率约 80% 时档内真实异常 6.95%"
-                   "（其中\"判成 N 却非 N\" 4.51%），放行了全部异常的 25.79%；"
-                   "若用于筛查，建议把覆盖压到 65–70%。")
+        miss_md = ("5. **低风险档仍有漏诊**：阈值表未加载，当前无法给出档内漏诊与覆盖率；"
+                   "用于筛查前必须先重建并复核三档阈值。")
 
     return f"""
 ## 一、这个系统做什么
 
-输入一段**单导联心电的单拍波形**（R 峰前 90 + 后 162 点，252 点 @360 Hz，0.7 s），输出：
+输入一段**单导联心电的单拍波形**（R 峰前 {WIN_PRE} + 后 {WIN_POST} 点，{WIN_LEN} 点 @{FS} Hz，{WIN_LEN / FS:.1f} s），输出：
 
 1. AAMI EC57 五类（N / S / V / F / Q）的**校准后概率**；
 2. 风险分数 s = 1 − P(N) 与**风险等级**（低 / 中 / 高）；
 3. 与等级绑定的**转诊建议**（文案取自 `results/triage_rules.csv`，界面不另写）；
 4. **Grad-CAM 波形热图**，标出模型注意力落在 QRS 还是 T 波/P 波，供医师独立复核。
 
-定位是"初筛 + 转诊提示"，不是自动诊断。
+定位是“初筛 + 转诊提示”，不是自动诊断。
 
 ## 二、方法与实测性能
 
 - 主模型：轻量 1D-CNN，{int(prof['params']):,} 参数，3 个卷积块（32/64/128）+ 全局平均池化 + 全连接，
-  输入 (N,1,252)，纯 CPU 训练 {float(prof['train_time_s']):.0f} s / 推理 {float(prof['latency_ms']):.3f} ms 每条；
-- 概率校准：验证集上拟合单一温度 T={T_txt}（按 ECE 选点），测试集 ECE
+  输入 (N,1,{WIN_LEN})，纯 CPU 训练 {float(prof['train_time_s']):.0f} s / 推理 {float(prof['latency_ms']):.3f} ms 每条；
+- 概率校准：验证集上拟合单一温度 **T={T_txt}**（按 ECE 选点）；当前权重在测试集上的 ECE
   {float(cb['ece_15bin']):.4f} → {float(ca['ece_15bin']):.4f}，Brier {float(cb['brier']):.4f} → {float(ca['brier']):.4f}；
-- 测试集（patient-wise，54,129 拍 / 24 位患者）：AUC {float(m['auc']):.4f}、ACC {float(m['acc']):.4f}、
-  Macro-F1 {float(m['f1_macro']):.4f}、MCC {float(m['mcc']):.4f}、V 召回 {float(m['v_recall']):.4f}、S 召回 {float(m['s_recall']):.4f}；
+- 测试集（patient-wise，{test_n:,} 拍）：**AUC {auc_mean:.4f} ± {auc_std:.4f}**（{len(pw)} 种子），
+  Macro-F1 {f1_mean:.4f}、MCC {mcc_mean:.4f}；当前权重 ACC {float(m['acc']):.4f}。
+- S 类召回在三种子间为 {s_lo:.3f}–{s_hi:.3f}，波动本身就是结论的一部分，不应只报最好的一次。
 {triage_md}
 
 ## 三、数据来源与许可
 
-- **MIT-BIH Arrhythmia Database v1.0.0**（PhysioNet），48 条记录 / 47 位受试者 / 109,452 个可用心拍；
-  1975–1979 年由 MIT 与 Beth Israel Hospital 采集，360 Hz、11-bit、双导联；
+- **MIT-BIH Arrhythmia Database v1.0.0**（PhysioNet），单导联 {FS} Hz 心电与专家标注；
 - 许可：**Open Data Commons Attribution License v1.0（ODC-By 1.0）**，允许共享、修改与商用，**须署名**；
 - 引用要求（使用时请一并引用）：
 
@@ -570,33 +682,32 @@ def build_about() -> str:
 > Moody GB, Mark RG. The impact of the MIT-BIH Arrhythmia Database.
 > *IEEE Eng Med Biol Mag.* 2001;20(3):45-50. https://doi.org/10.1109/51.932724
 
-- 本仓库只附带 `data/sample/` 下 14 条示例心拍（用于界面演示），完整数据请按 `data/README.md` 自行下载；
+- 本仓库只附带 `data/sample/` 下 {n_samples} 条示例心拍（用于界面演示），完整数据请按 `data/README.md` 自行下载；
   本代码以 MIT 许可发布，**不改变**原始数据的 ODC-By 许可。
 
 ## 四、已知限制（请务必读完）
 
-1. **仅 CPU、单导联、单心拍**：不利用双导联空间信息，也不利用 RR 节律上下文；S 类（房早）依赖"相对自身节律提前"，
-   单拍输入天然吃亏，patient-wise 召回只有 {float(m['s_recall']):.4f}，且三种子间从 0.065 摆到 0.308。
+1. **仅 CPU、单导联、单心拍**：不利用双导联空间信息，也不利用 RR 节律上下文；S 类（房早）依赖“相对自身节律提前”，
+   单拍输入天然吃亏，patient-wise 召回在三种子间从 {s_lo:.3f} 摆到 {s_hi:.3f}。
 2. **未做前瞻性临床验证**：全部指标来自 MIT-BIH 离线回顾性数据，无外部医院数据、无前瞻性试验、无患者级结局，
    不能据此宣称临床有效性。
 3. **五类合并可能掩盖细分类**：AAMI 的 N 合并了正常、左/右束支阻滞、交界性逸搏等；Q 合并了起搏与不可分类。
-   同一"N"标签下的束支阻滞在临床上并不等价，界面无法区分；V 内部也不分单发/成对/二联律。
+   同一“N”标签下的束支阻滞在临床上并不等价，界面无法区分；V 内部也不分单发/成对/二联律。
 4. **阈值与概率是数据集特定的**：t_lo / t_hi 与温度 T 都拟合在 MIT-BIH 上，换人群、换导联、换采样率必须重新标定。
 {miss_md}
-6. **热图不是证据**：Grad-CAM 只说明"模型看了哪里"，不说明"医学上为什么"；特征图仅 31 点，
-   时间分辨率约 8 个采样点，不能当精细定位使用。
+6. **热图不是证据**：Grad-CAM 只说明“模型看了哪里”，不说明“医学上为什么”；特征图经多次池化，
+   时间分辨率低于原始波形，不能当精细定位使用。
 7. **拍级分类 ≠ 患者诊断**：房早/室早的临床意义取决于负荷、症状与基础心脏病，需要患者级聚合，本系统未做。
 
 ## 五、免责声明
 
 {DISCLAIMER}
 
-## 六、论文与仓库
+## 六、仓库与复现
 
-- 课程论文（系统设计型）：`论文.md` / `论文.docx`（占位，待补）
-- 论文在线链接：<!-- TODO: 答辩后补充公开链接 -->
-- 仓库：<!-- TODO: 补充 GitHub / Gitee 链接 -->
-- 复现全部数字：见 `README.md` 的"一键运行"四条命令与 `results/` 下的 csv/txt。
+- 仓库：[EG126/ecg-beat-triage](https://github.com/EG126/ecg-beat-triage)；
+- 安装、启动与一键复现命令见 `README.md`；
+- 本页与对比页的数字均现读 `results/*.csv`，阈值与建议文案现读 `results/triage_rules.csv`。
 """
 
 
@@ -614,12 +725,368 @@ if _cam_csv.exists():
 # ---------------------------------------------------------------------------
 # 九、界面
 # ---------------------------------------------------------------------------
-BANNER = """
-<div style="border-left:5px solid #d93025;background:rgba(217,48,37,0.10);
-            padding:12px 16px;border-radius:6px;margin:4px 0 10px 0;">
-  <b style="font-size:16px;">⚠️ 辅助参考，不替代医生诊断</b><br>
-  <span style="font-size:14px;">本界面输出为算法提示，仅供具备资质的医师参考；
-  最终判读与处置须由医师结合症状、病史与其他检查决定。请勿用于自行诊断或自行用药。</span>
+CUSTOM_CSS = r"""
+:root{
+  --rp-bg:#F4F6F3; --rp-surface:#FFFFFF; --rp-soft:#EDF3F0;
+  --rp-ink:#17252B; --rp-sub:#52646A; --rp-faint:#74868A;
+  --rp-rule:#D6DFDC; --rp-rule-soft:#E8EEEB;
+  --rp-accent:#0C6B64; --rp-accent-strong:#084F4A; --rp-on-accent:#FFFFFF;
+  --rp-low:#0C6B64; --rp-low-bg:#E9F3EF;
+  --rp-mid:#895B0B; --rp-mid-bg:#FBF2DE;
+  --rp-high:#A13B30; --rp-high-bg:#FBECE8;
+  --rp-serif:"Source Han Serif SC","Noto Serif SC","Songti SC",SimSun,serif;
+  --rp-sans:"Microsoft YaHei","PingFang SC","Hiragino Sans GB",system-ui,sans-serif;
+  --rp-mono:"Cascadia Mono",Consolas,"SF Mono",ui-monospace,monospace;
+}
+html,body,gradio-app,.gradio-container{background:var(--rp-bg)!important;color:var(--rp-ink);}
+.gradio-container{max-width:1240px!important;width:100%!important;box-sizing:border-box!important;
+  margin:0 auto!important;font-family:var(--rp-sans)!important;padding:0 28px 34px!important;}
+footer{display:none!important;}
+.prose{max-width:none!important;}
+button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid var(--rp-accent)!important;outline-offset:3px;}
+
+/* 抬头：模型身份与对外评估口径分开呈现 */
+.rp-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:36px;align-items:end;
+  padding:30px 0 22px;border-top:4px solid var(--rp-accent);}
+.rp-kicker{font-family:var(--rp-mono);font-size:11px;letter-spacing:.08em;color:var(--rp-accent);margin-bottom:8px;}
+.rp-head h1{font-family:var(--rp-serif);font-weight:600;font-size:32px;line-height:1.25;
+  letter-spacing:.01em;margin:0 0 9px;color:var(--rp-ink);}
+.rp-head p{margin:0;max-width:64ch;color:var(--rp-sub);font-size:13.5px;line-height:1.75;}
+.rp-head-auc{min-width:230px;padding:4px 0 3px 24px;border-left:1px solid var(--rp-rule);}
+.rp-head-auc span{display:block;font-size:11.5px;color:var(--rp-sub);line-height:1.6;}
+.rp-head-auc strong{display:block;font-family:var(--rp-mono);font-size:25px;line-height:1.35;
+  color:var(--rp-ink);font-weight:600;letter-spacing:-.03em;margin:3px 0;}
+.rp-head-auc small{font-size:11px;color:var(--rp-faint);}
+.rp-chips{display:flex;flex-wrap:wrap;gap:7px 18px;padding:10px 0 14px;border-top:1px solid var(--rp-rule);}
+.rp-chip{font-family:var(--rp-mono);font-size:11px;color:var(--rp-sub);white-space:nowrap;}
+.rp-disclaim{display:flex;gap:10px;align-items:flex-start;font-size:12px;color:var(--rp-sub);
+  margin:0 0 12px;padding:9px 12px;line-height:1.65;background:var(--rp-high-bg);border-left:3px solid var(--rp-high);}
+.rp-disclaim b{color:var(--rp-high);font-weight:600;white-space:nowrap;}
+
+/* 页签 */
+.tabs,.tab-nav{border:none!important;}
+.tab-nav{margin-bottom:18px!important;border-bottom:1px solid var(--rp-rule)!important;}
+button[role="tab"]{font-family:var(--rp-sans)!important;font-size:14px!important;color:var(--rp-faint)!important;
+  font-weight:500!important;padding:10px 3px 12px!important;margin-right:30px!important;border:none!important;}
+button[role="tab"][aria-selected="true"]{color:var(--rp-accent)!important;font-weight:600!important;}
+.tab-nav button.selected,.tab-nav button[aria-selected="true"]{border-bottom:2px solid var(--rp-accent)!important;}
+
+/* 输入区与结果区不是同权重卡片：输入是工具栏，结果是判读单 */
+.rp-layout{align-items:flex-start!important;gap:20px!important;}
+.rp-panel{border:1px solid var(--rp-rule)!important;background:var(--rp-surface)!important;
+  border-radius:6px!important;padding:20px!important;box-shadow:none!important;}
+.rp-panel .block,.rp-panel .form{border:none!important;background:transparent!important;box-shadow:none!important;
+  padding:0!important;margin:0!important;}
+.rp-panel .wrap{border:1px solid var(--rp-rule)!important;border-radius:4px!important;background:var(--rp-surface)!important;}
+.rp-panel .wrap label{background:var(--rp-surface)!important;border:1px solid transparent!important;border-radius:3px!important;}
+.rp-panel .wrap label.selected{background:var(--rp-soft)!important;border-color:var(--rp-accent)!important;}
+.rp-panel .wrap label.selected span{color:var(--rp-accent)!important;font-weight:600!important;}
+.rp-out{padding:0!important;min-width:0!important;}
+.rp-out .html-container{padding:0!important;}
+.rp-panel-title{font-family:var(--rp-serif);font-size:19px;color:var(--rp-ink);font-weight:600;margin:0 0 4px;}
+.rp-panel-sub{font-size:12px;line-height:1.65;color:var(--rp-faint);margin:0 0 18px;}
+.gradio-container label span{font-size:12.5px!important;color:var(--rp-sub)!important;}
+.gradio-container input[type=text],.gradio-container textarea,.gradio-container select{
+  border-radius:4px!important;border-color:var(--rp-rule)!important;background:var(--rp-surface)!important;
+  color:var(--rp-ink)!important;font-size:13px!important;}
+.gradio-container .wrap{border-radius:4px!important;}
+.gradio-container button.primary,.rp-btn button{background:var(--rp-accent)!important;border:1px solid var(--rp-accent)!important;
+  border-radius:4px!important;color:var(--rp-on-accent)!important;font-weight:600!important;box-shadow:none!important;
+  min-height:42px!important;}
+.gradio-container button.primary:hover,.rp-btn button:hover{background:var(--rp-accent-strong)!important;}
+.rp-btn2,button.rp-btn2{background:var(--rp-surface)!important;border:1px solid var(--rp-rule)!important;
+  color:var(--rp-sub)!important;border-radius:4px!important;box-shadow:none!important;min-height:42px!important;}
+.rp-meta{margin-top:18px;padding-top:14px;border-top:1px solid var(--rp-rule);
+  font-size:11.5px;color:var(--rp-faint);line-height:1.8;}
+.rp-meta-h{display:block;font-size:11px;color:var(--rp-sub);font-weight:600;margin-bottom:4px;}
+.rp-mono{font-family:var(--rp-mono);color:var(--rp-sub);}
+
+/* 结论：风险色只用于分档，类别概率保持中性 */
+.rp-report{border:1px solid var(--rp-rule);background:var(--rp-surface);border-radius:6px;overflow:hidden;}
+.rp-decision{display:grid;grid-template-columns:minmax(0,1fr) 168px;gap:24px;padding:22px 24px 20px;
+  border-top:5px solid var(--tier-color);background:var(--tier-bg);}
+.rp-report.low{--tier-color:var(--rp-low);--tier-bg:var(--rp-low-bg);}
+.rp-report.mid{--tier-color:var(--rp-mid);--tier-bg:var(--rp-mid-bg);}
+.rp-report.high{--tier-color:var(--rp-high);--tier-bg:var(--rp-high-bg);}
+.rp-label{display:block;font-size:11px;color:var(--rp-sub);font-weight:600;letter-spacing:.05em;margin-bottom:8px;}
+.rp-tierline{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;}
+.rp-tier{font-family:var(--rp-serif);font-size:34px;line-height:1.2;color:var(--tier-color);font-weight:700;}
+.rp-tierline>span{font-family:var(--rp-mono);font-size:11px;color:var(--rp-sub);}
+.rp-action{font-size:15px;line-height:1.75;color:var(--rp-ink);font-weight:600;margin:12px 0 0;max-width:50ch;}
+.rp-pred{padding-left:22px;border-left:1px solid var(--rp-rule);display:flex;flex-direction:column;align-items:flex-start;}
+.rp-class{font-family:var(--rp-mono);font-size:60px;line-height:1;color:var(--rp-ink);font-weight:600;letter-spacing:-.06em;}
+.rp-class-cn{font-size:11.5px;line-height:1.55;color:var(--rp-sub);margin-top:7px;}
+.rp-p{font-size:11px;color:var(--rp-faint);margin-top:auto;padding-top:10px;}
+.rp-p b{font-family:var(--rp-mono);font-size:15px;color:var(--rp-ink);}
+.rp-evidence{padding:18px 24px 16px;}
+.rp-section-head{display:flex;justify-content:space-between;gap:16px;align-items:baseline;margin-bottom:15px;}
+.rp-section-head h3{font-family:var(--rp-serif);font-size:17px;color:var(--rp-ink);margin:0;font-weight:600;}
+.rp-section-head>span{font-size:11px;color:var(--rp-faint);}
+.rp-evidence-grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(170px,1fr);gap:24px;}
+.rp-prow{display:grid;grid-template-columns:22px minmax(50px,1fr) 56px;align-items:center;gap:9px;
+  font-size:12px;color:var(--rp-sub);margin-bottom:9px;}
+.rp-prow .k{font-family:var(--rp-mono);font-weight:600;color:var(--rp-faint);}
+.rp-prow.on .k{color:var(--rp-accent);}
+.rp-prow .track{height:7px;background:var(--rp-rule-soft);overflow:hidden;}
+.rp-prow .fill{display:block;height:7px;background:#B9C9C4;}
+.rp-prow.on .fill{background:var(--rp-accent);}
+.rp-prow .v{font-family:var(--rp-mono);text-align:right;font-size:11.5px;color:var(--rp-sub);font-variant-numeric:tabular-nums;}
+.rp-prow.on .v{color:var(--rp-ink);font-weight:600;}
+.rp-keyfacts{margin:0;padding-left:20px;border-left:1px solid var(--rp-rule-soft);display:grid;gap:9px;}
+.rp-keyfacts dt{font-size:10.5px;color:var(--rp-faint);margin-bottom:2px;}
+.rp-keyfacts dd{margin:0;font-family:var(--rp-mono);font-size:14px;color:var(--rp-ink);font-weight:600;}
+.rp-match{color:var(--rp-low)!important;}.rp-mismatch{color:var(--rp-high)!important;}.rp-na{color:var(--rp-faint)!important;}
+.rp-cam-brief{margin-top:12px;padding-top:11px;border-top:1px solid var(--rp-rule-soft);
+  font-size:11.5px;line-height:1.7;color:var(--rp-sub);}
+.rp-cam-brief>span{color:var(--rp-accent);font-weight:600;margin-right:6px;}
+.rp-cam-brief b{font-family:var(--rp-mono);color:var(--rp-ink);}
+.rp-details{border-top:1px solid var(--rp-rule-soft);padding:0 24px;}
+.rp-details summary{cursor:pointer;padding:11px 0;font-size:12px;color:var(--rp-sub);font-weight:600;}
+.rp-details[open] summary{color:var(--rp-accent);}
+.rp-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 22px;margin:0;padding:2px 0 15px;}
+.rp-fact{min-width:0;}.rp-fact.wide{grid-column:1/-1;}
+.rp-fact dt{font-size:10.5px;color:var(--rp-faint);margin:0 0 3px;}
+.rp-fact dd{margin:0;font-size:11.5px;line-height:1.7;color:var(--rp-sub);overflow-wrap:anywhere;}
+.rp-method{font-size:11.5px;line-height:1.8;color:var(--rp-sub);padding:0 0 15px;max-width:90ch;}
+.rp-foot{padding:10px 24px 12px;font-size:11px;color:var(--rp-faint);line-height:1.65;
+  border-top:1px solid var(--rp-rule-soft);background:var(--rp-surface);}
+.rp-foot b{color:var(--rp-high);}
+
+/* 空状态用心电图纸语言提示操作，而不是空白卡片 */
+.rp-empty{min-height:342px;padding:28px;position:relative;overflow:hidden;}
+.rp-empty:after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.42;
+  background-image:linear-gradient(var(--rp-rule-soft) 1px,transparent 1px),linear-gradient(90deg,var(--rp-rule-soft) 1px,transparent 1px);
+  background-size:22px 22px;mask-image:linear-gradient(to bottom,transparent,black);}
+.rp-empty>*{position:relative;z-index:1;}
+.rp-empty h3{font-family:var(--rp-serif);font-size:24px;margin:0 0 8px;font-weight:600;color:var(--rp-ink);}
+.rp-empty p{margin:0;color:var(--rp-sub);font-size:13px;line-height:1.75;max-width:54ch;}
+.rp-empty-trace{display:block;width:100%;height:76px;margin:18px 0 8px;color:var(--rp-accent);}
+.rp-steps{margin:12px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(3,1fr);gap:16px;}
+.rp-steps li{font-size:11.5px;color:var(--rp-sub);line-height:1.7;border-top:2px solid var(--rp-rule);padding-top:9px;}
+.rp-steps b{display:block;color:var(--rp-ink);font-weight:600;margin-bottom:3px;}
+
+/* 图、表与正文 */
+.rp-fig{margin-top:16px!important;border:1px solid var(--rp-rule)!important;border-radius:6px!important;
+  overflow:hidden!important;background:var(--rp-surface)!important;}
+.rp-fig .wrap{border:none!important;background:var(--rp-surface)!important;}
+.rp-table{overflow-x:auto;width:100%!important;max-width:100%!important;min-width:0!important;
+  border:1px solid var(--rp-rule);border-radius:6px;}
+.rp-mtable{width:100%;border-collapse:collapse;font-size:12.5px;background:var(--rp-surface);}
+.rp-mtable th{background:var(--rp-soft);color:var(--rp-accent);font-weight:600;font-size:11.5px;
+  text-align:left;padding:10px 12px;border-bottom:1px solid var(--rp-rule);white-space:nowrap!important;}
+.rp-mtable th.n,.rp-mtable td.n{text-align:right;font-family:var(--rp-mono);font-variant-numeric:tabular-nums;white-space:nowrap!important;}
+.rp-mtable td{padding:12px;border-bottom:1px solid var(--rp-rule-soft);color:var(--rp-sub);vertical-align:top;line-height:1.45;}
+.rp-mtable tr.main td{background:var(--rp-low-bg);}
+.rp-mtable td.model{font-family:var(--rp-sans);color:var(--rp-ink);font-weight:600;font-size:13px;white-space:nowrap!important;}
+.rp-mtable td.model span{display:block;font-weight:400;font-size:11px;color:var(--rp-faint);margin-top:3px;}
+.rp-mtable td.n span{display:block;font-size:10.5px;color:var(--rp-faint);font-family:var(--rp-mono);}
+.rp-mtable tr.main td.model{color:var(--rp-accent);}.rp-mtable td.n b{color:var(--rp-ink);}
+/* 正文与卡片、表格同宽：整页右边缘一条线，不做居中窄栏 */
+.rp-text{max-width:100%!important;margin-left:0!important;margin-right:0!important;padding:0!important;}
+.rp-text .prose,.rp-text .prose>*{max-width:100%!important;}
+.prose h2{font-family:var(--rp-serif);font-size:22px;font-weight:600;margin:38px 0 14px;
+  padding-bottom:9px;border-bottom:1px solid var(--rp-rule);color:var(--rp-ink);line-height:1.45;}
+.prose h3{font-family:var(--rp-serif);font-size:17px;font-weight:600;margin:28px 0 10px;color:var(--rp-ink);line-height:1.5;}
+.prose h4{font-family:var(--rp-sans);font-size:12.5px;font-weight:600;letter-spacing:.04em;line-height:1.5;
+  color:var(--rp-accent);margin:24px 0 9px;padding-left:9px;border-left:2px solid var(--rp-accent);}
+.prose p{font-size:14px;line-height:1.9;color:var(--rp-sub);margin:0 0 15px;text-wrap:pretty;}
+.prose li{font-size:14px;line-height:1.85;color:var(--rp-sub);margin:7px 0;text-wrap:pretty;}
+.prose ol,.prose ul{padding-left:1.7em;margin:10px 0 16px;}
+.prose ol li,.prose ul li{list-style-position:outside;padding-left:.15em;}
+.prose strong{color:var(--rp-ink);font-weight:600;}
+.prose blockquote{border-left:2px solid var(--rp-accent);margin:14px 0;padding:10px 16px;
+  background:var(--rp-soft);color:var(--rp-ink);}
+.prose blockquote p{font-size:12.5px;line-height:1.8;margin:0 0 6px;}
+.prose blockquote p:last-child{margin-bottom:0;}
+.prose code{font-family:var(--rp-mono);font-size:12px;background:var(--rp-soft);padding:1px 5px;border-radius:2px;color:var(--rp-ink);}
+.prose hr{border:none;border-top:1px solid var(--rp-rule);margin:24px 0;}
+.rp-footer{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;border-top:1px solid var(--rp-rule);
+  margin-top:26px;padding:15px 0 0;font-size:11px;color:var(--rp-faint);line-height:1.7;}
+.rp-footer b{color:var(--rp-sub);font-weight:600;}
+
+/* 对比页：先给协议差异，再放图、表与解释 */
+.rp-page-head{padding:4px 0 2px;}
+.rp-page-head h2{font-family:var(--rp-serif);font-size:28px;font-weight:600;line-height:1.35;
+  margin:0 0 7px;color:var(--rp-ink);}
+.rp-page-head p{font-size:13px;line-height:1.75;color:var(--rp-sub);margin:0;max-width:72ch;}
+.rp-statgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--rp-rule);
+  border:1px solid var(--rp-rule);margin:18px 0;}
+.rp-stat{background:var(--rp-surface);padding:15px 18px;min-width:0;}
+.rp-stat span{display:block;font-size:11px;color:var(--rp-faint);line-height:1.6;}
+.rp-stat strong{display:block;font-family:var(--rp-mono);font-size:25px;letter-spacing:-.035em;
+  line-height:1.35;color:var(--rp-ink);margin:3px 0 2px;font-weight:600;}
+.rp-stat small{display:block;font-size:10.5px;line-height:1.6;color:var(--rp-faint);}
+.rp-stat.strict strong{color:var(--rp-low);}
+.rp-stat.random strong{color:var(--rp-faint);}
+.rp-stat.delta strong{color:var(--rp-high);}
+.rp-callout{border-left:3px solid var(--rp-high);background:var(--rp-high-bg);padding:12px 16px;
+  margin:0 0 20px;font-size:12px;line-height:1.75;color:var(--rp-sub);}
+.rp-callout b{color:var(--rp-high);}
+.rp-table-caption{font-size:11.5px;color:var(--rp-faint);margin:10px 0 22px;line-height:1.7;}
+.rp-caption,.rp-caption .html-container{padding:0!important;}
+
+/* 说明页：先是一条口径速查带，再进入长文 */
+.rp-doc-rail{display:grid;grid-template-columns:210px minmax(0,1fr);gap:26px;align-items:start;
+  padding:17px 20px;border:1px solid var(--rp-rule);border-top:3px solid var(--rp-accent);
+  background:var(--rp-surface);border-radius:6px;margin:0 0 24px;}
+.rp-doc-rail h3{font-family:var(--rp-serif);font-size:17px;color:var(--rp-ink);margin:0 0 6px;font-weight:600;}
+.rp-rail-facts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;margin:0;}
+.rp-rail-facts div{padding:1px 14px;border-left:1px solid var(--rp-rule-soft);min-width:0;}
+.rp-rail-facts div:first-child{border-left:0;padding-left:0;}
+.rp-rail-facts dt{font-size:11px;color:var(--rp-faint);margin-bottom:5px;line-height:1.5;}
+.rp-rail-facts dd{margin:0;font-family:var(--rp-mono);font-size:12.5px;line-height:1.6;color:var(--rp-ink);font-weight:600;}
+.rp-rail-note{font-size:10.5px;line-height:1.7;color:var(--rp-faint);margin:0;}
+.rp-about-body .prose{max-width:100%!important;}
+.rp-about-body .prose h2:first-child{margin-top:0;}
+
+@media (max-width:900px){
+  .rp-text{max-width:100%!important;}
+  .prose p{font-size:13.5px;line-height:1.85;}
+  .prose li{font-size:13.5px;line-height:1.8;}
+  .rp-statgrid{grid-template-columns:1fr;}
+  .rp-doc-rail{grid-template-columns:1fr;gap:14px;}
+  .rp-rail-facts{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 0;}
+  .rp-rail-facts div:nth-child(odd){border-left:0;padding-left:0;}
+  .rp-page-head h2{font-size:24px;}
+  .gradio-container{padding:0 16px 26px!important;}
+  .rp-head{grid-template-columns:1fr;gap:16px;padding-top:22px;}
+  .rp-head h1{font-size:27px;}.rp-head-auc{border-left:0;border-top:1px solid var(--rp-rule);padding:12px 0 0;min-width:0;}
+  .rp-head-auc strong{font-size:22px;}.rp-layout{flex-direction:column!important;}
+  .rp-layout>div{width:100%!important;min-width:0!important;}
+  .rp-decision{grid-template-columns:minmax(0,1fr) 130px;padding:19px;gap:16px;}
+  .rp-class{font-size:50px;}.rp-pred{padding-left:16px;}
+  .rp-evidence-grid{grid-template-columns:1fr;gap:14px;}.rp-keyfacts{border-left:0;border-top:1px solid var(--rp-rule-soft);
+    padding:12px 0 0;grid-template-columns:repeat(2,minmax(0,1fr));}
+  .rp-footer{grid-template-columns:1fr;gap:9px;}
+  .rp-mtable th:nth-child(6),.rp-mtable td:nth-child(6),
+  .rp-mtable th:nth-child(7),.rp-mtable td:nth-child(7){display:none;}
+}
+@media (max-width:520px){
+  .rp-decision{grid-template-columns:1fr;}.rp-pred{border-left:0;border-top:1px solid var(--rp-rule);padding:14px 0 0;
+    display:grid;grid-template-columns:auto 1fr;column-gap:14px;}.rp-pred .rp-label{grid-column:1/-1;}
+  .rp-class{grid-row:2/4;}.rp-p{margin-top:4px;padding-top:0;}.rp-evidence,.rp-decision{padding-left:17px;padding-right:17px;}
+  .rp-keyfacts{grid-template-columns:1fr;}.rp-facts{grid-template-columns:1fr;}.rp-fact.wide{grid-column:auto;}
+  .rp-steps{grid-template-columns:1fr;gap:9px;}.rp-disclaim{display:block;}.rp-disclaim b{display:block;margin-bottom:3px;}
+}
+@media (prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important;}}
+"""
+
+
+def _head_html() -> str:
+    """页首指标现读 CSV：多种子均值用于对外口径，单次权重指标不混用。"""
+    prof = pd.read_csv(PROFILE_CSV).iloc[0]
+    rel = pd.read_csv(RELIABILITY_CSV)
+    pw = rel[rel["split"] == "patient_wise"]["auc"]
+    return f"""
+<div class="rp-head">
+  <div>
+    <div class="rp-kicker">MIT-BIH / AAMI EC57 / 1D-CNN</div>
+    <h1>心电心拍辅助判读</h1>
+    <p>从一段单导联心拍出发，先看低、中、高三档转诊建议，再核对五类校准概率与 Grad-CAM 波形定位。
+      启动只加载本地权重与结果表，不重新训练。</p>
+  </div>
+  <div class="rp-head-auc">
+    <span>patient-wise · {len(pw)} 种子宏平均 AUC</span>
+    <strong>{pw.mean():.4f} ± {pw.std(ddof=1):.4f}</strong>
+    <small>患者独立测试；不用随机划分的虚高结果</small>
+  </div>
+</div>
+<div class="rp-chips">
+  <span class="rp-chip">{int(prof['params']):,} 参数</span>
+  <span class="rp-chip">{float(prof['model_file_mb']):.2f} MB</span>
+  <span class="rp-chip">CPU {float(prof['latency_ms']):.2f} ms / 拍</span>
+  <span class="rp-chip">{WIN_LEN} 点 / {FS} Hz / 单导联</span>
+  <span class="rp-chip">测试侧 {int(prof['latency_n']):,} 拍</span>
+</div>
+"""
+
+
+HEAD_HTML = _head_html()
+
+DISCLAIM_HTML = (
+    '<div class="rp-disclaim"><b>本系统为辅助参考，不替代医生诊断。</b>'
+    "输出仅为算法提示，最终判读与处置须由具备资质的医师结合症状、病史与其他检查决定；"
+    "请勿用于自行诊断或自行用药。</div>"
+)
+
+EMPTY_REPORT = f"""
+<div class="rp-report">
+  <div class="rp-empty">
+    <h3>先选一拍，再看结论</h3>
+    <p>结果会先回答“是否需要转诊”，再展示类别概率和波形注意力。示例来自 patient-wise 测试侧，可对照真实标注。</p>
+    <svg class="rp-empty-trace" viewBox="0 0 720 76" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0 43 L105 43 L122 38 L137 43 L205 43 L220 49 L238 42 L257 43 L273 34 L286 43 L306 43 L318 12 L331 68 L345 5 L358 44 L389 44 L410 52 L435 43 L520 43 L538 38 L552 43 L720 43"
+        fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>
+    </svg>
+    <ol class="rp-steps">
+      <li><b>选择输入</b>{len(SAMPLES)} 条带标注示例，或上传 .npy / .csv / .txt 波形</li>
+      <li><b>开始判读</b>生成五类概率与风险分数 s = 1 − P(N)</li>
+      <li><b>核对证据</b>先读转诊建议，再检查热图是否落在 QRS 区</li>
+    </ol>
+  </div>
+</div>
+"""
+
+FOOTER_HTML = """
+<div class="rp-footer">
+  <div><b>数据</b><br>MIT-BIH Arrhythmia Database v1.0.0 · PhysioNet · ODC-By 1.0</div>
+  <div><b>代码</b><br>MIT License · github.com/EG126/ecg-beat-triage</div>
+  <div><b>阈值与文案</b><br>results/triage_rules.csv（由 src/trust_design.py 生成）</div>
+</div>
+"""
+
+
+
+def _compare_lead_html() -> str:
+    """对比页首屏：只展示协议差异本身，所有数字现读 reliability_comparison.csv。"""
+    rc = pd.read_csv(RELIABILITY_CSV)
+    pw = rc[rc["split"] == "patient_wise"]["auc"]
+    rd = rc[rc["split"] == "random"]["auc"]
+    delta = rd.mean() - pw.mean()
+    return f"""
+<div class="rp-page-head">
+  <h2>同一模型，两套划分，差出一截</h2>
+  <p>只改变划分单元：一边按患者隔离，一边随机切心拍。模型配方、输入与训练轮数不变，
+    用来量化“同一患者的心拍同时出现在训练与测试侧”会把 AUC 抬高多少。</p>
+</div>
+<div class="rp-statgrid">
+  <div class="rp-stat strict"><span>patient-wise · {len(pw)} 种子</span>
+    <strong>{pw.mean():.4f} ± {pw.std(ddof=1):.4f}</strong><small>患者不重叠，作为对外口径</small></div>
+  <div class="rp-stat random"><span>random · {len(rd)} 种子</span>
+    <strong>{rd.mean():.4f} ± {rd.std(ddof=1):.4f}</strong><small>心拍随机切分，患者跨侧出现</small></div>
+  <div class="rp-stat delta"><span>随机划分虚高</span>
+    <strong>+{delta:.4f}</strong><small>同一配方下的 AUC 均值差</small></div>
+</div>
+<div class="rp-callout"><b>读法：</b>不要把随机划分的 AUC 当成模型泛化能力。患者级划分才是部署时的真实条件；
+  两套结果并列，是为了说明评估协议本身能制造多大的乐观偏差。</div>
+"""
+
+
+def _about_rail_html() -> str:
+    """说明页侧栏：把最容易被误读的口径与样本量先摆在旁边。"""
+    prof = pd.read_csv(PROFILE_CSV).iloc[0]
+    cal = pd.read_csv(CALIB_CSV)
+    cb = cal[(cal["split"] == "test") & (cal["stage"] == "before")].iloc[0]
+    ca = cal[(cal["split"] == "test") & (cal["stage"] == "after_ece")].iloc[0]
+    rc = pd.read_csv(RELIABILITY_CSV)
+    pw = rc[rc["split"] == "patient_wise"]["auc"]
+    seed = int(rc[(rc["split"] == "patient_wise") &
+                  np.isclose(rc["auc"], float(pd.read_csv(MAIN_CSV).iloc[0]["auc"]))]["seed"].iloc[0])
+    t_lo, t_hi = ASSETS.get("t_lo"), ASSETS.get("t_hi")
+    thr = f"{t_lo:.2f} / {t_hi:.2f}" if t_lo is not None and t_hi is not None else "未加载"
+    return f"""
+<div class="rp-doc-rail">
+  <div class="rp-rail-head">
+    <h3>评估口径速查</h3>
+    <p class="rp-rail-note">AUC 只引用患者级 {len(pw)} 种子均值；seed {seed} 的单次结果仅用于说明本权重行为。</p>
+  </div>
+  <dl class="rp-rail-facts">
+    <div><dt>对外 AUC · patient-wise</dt><dd>{pw.mean():.4f} ± {pw.std(ddof=1):.4f}</dd></div>
+    <div><dt>测试侧样本</dt><dd>{int(prof['latency_n']):,} 拍</dd></div>
+    <div><dt>三档阈值 t_lo / t_hi</dt><dd>{thr}</dd></div>
+    <div><dt>测试集 ECE · 前 → 后</dt><dd>{float(cb['ece_15bin']):.3f} → {float(ca['ece_15bin']):.3f}</dd></div>
+    <div><dt>当前权重</dt><dd>seed {seed} · CPU</dd></div>
+  </dl>
 </div>
 """
 
@@ -628,40 +1095,40 @@ def build_ui() -> gr.Blocks:
     sample_choices = SAMPLES["choice"].tolist() if not SAMPLES.empty else ["（无示例，请运行 data/make_samples.py）"]
     default_choice = sample_choices[0]
 
-    with gr.Blocks(title="心电心拍五分类辅助判读系统", theme=gr.themes.Soft()) as demo:
-        gr.Markdown("# 心电心拍五分类辅助判读系统")
-        gr.Markdown(
-            "单导联心拍 → AAMI EC57 五类概率（N/S/V/F/Q）+ 风险等级 + 转诊建议 + Grad-CAM 波形热图。"
-            "模型为轻量 1D-CNN（52,677 参数，纯 CPU 单条 0.49 ms），"
-            "启动时只加载本地权重与 `results/triage_rules.csv`，**不重新训练**。"
-        )
-        gr.HTML(BANNER)
+    theme = gr.themes.Base(
+        primary_hue=gr.themes.colors.teal,
+        neutral_hue=gr.themes.colors.stone,
+        radius_size=gr.themes.sizes.radius_none,
+        font="Microsoft YaHei",
+        font_mono="Consolas",
+    )
+
+    with gr.Blocks(title="心电心拍辅助判读", theme=theme, css=CUSTOM_CSS) as demo:
+        gr.HTML(HEAD_HTML)
+        gr.HTML(DISCLAIM_HTML)
 
         with gr.Tabs():
             # ---------------- 标签页 1 ----------------
             with gr.Tab("辅助判读"):
-                with gr.Row():
-                    with gr.Column(scale=4):
+                with gr.Row(equal_height=False, elem_classes="rp-layout"):
+                    with gr.Column(scale=4, min_width=290, elem_classes="rp-panel"):
+                        gr.HTML('<div class="rp-panel-title">选择一段心拍</div>'
+                                '<p class="rp-panel-sub">示例已按 R 峰对齐；上传波形会重采样到模型输入长度。</p>')
                         mode = gr.Radio(["示例心跳", "上传波形"], value="示例心跳",
-                                        label="输入方式", info="示例心跳取自 MIT-BIH patient-wise 测试侧")
+                                        label="输入方式", info="示例取自 MIT-BIH patient-wise 测试侧")
                         sample = gr.Dropdown(choices=sample_choices, value=default_choice,
                                              label="选择示例心跳", visible=True)
-                        upload = gr.File(label="上传波形文件（.npy / .csv / .txt，252 点或自动重采样）",
+                        upload = gr.File(label="上传波形（.npy / .csv / .txt，252 点或自动重采样）",
                                          file_types=[".npy", ".csv", ".txt"], visible=False)
                         with gr.Row():
-                            btn = gr.Button("开始判读", variant="primary")
-                            btn_rand = gr.Button("随机换一条示例")
-                        gr.Markdown(
-                            "**性能说明（本仓库实测，patient-wise 测试集 54,129 拍 / 24 位患者）**\n\n"
-                            + _perf_line()
-                        )
-                    with gr.Column(scale=6):
-                        conclusion = gr.Markdown("点击「开始判读」后在此显示结论。")
-                        prob_label = gr.Label(label="五类校准概率", num_top_classes=5)
-                with gr.Row():
-                    plot = gr.Plot(label="波形与 Grad-CAM 热图")
-                with gr.Accordion("概率明细表", open=False):
-                    prob_table = gr.Dataframe(headers=["类别", "校准后概率"], interactive=False)
+                            btn = gr.Button("开始判读", variant="primary", elem_classes="rp-btn")
+                            btn_rand = gr.Button("随机换一条", elem_classes="rp-btn2")
+                        gr.HTML('<div class="rp-meta">' + _PERF_HTML() + "</div>")
+                    with gr.Column(scale=6, min_width=380, elem_classes="rp-out"):
+                        report = gr.HTML(EMPTY_REPORT)
+
+                plot = gr.Plot(show_label=False, visible=False, elem_classes="rp-fig",
+                               label="波形与 Grad-CAM 热图")
 
                 def _toggle(m):
                     return (gr.update(visible=(m == "示例心跳")),
@@ -669,10 +1136,9 @@ def build_ui() -> gr.Blocks:
 
                 mode.change(_toggle, inputs=mode, outputs=[sample, upload])
                 btn.click(analyze, inputs=[mode, sample, upload],
-                          outputs=[conclusion, plot, prob_label, prob_table],
-                          api_name="analyze")
+                          outputs=[report, plot], api_name="analyze")
                 sample.change(analyze, inputs=[mode, sample, upload],
-                              outputs=[conclusion, plot, prob_label, prob_table])
+                              outputs=[report, plot])
 
                 def _rand():
                     if SAMPLES.empty:
@@ -685,44 +1151,53 @@ def build_ui() -> gr.Blocks:
             # ---------------- 标签页 2 ----------------
             with gr.Tab("双模对比"):
                 note, table, _ = build_compare()
-                gr.Markdown("## 主模型与降级方案对照\n\n"
-                            "数字现读 `results/system_profile.csv`、`results/main_metrics.csv`、"
-                            "`results/baseline_metrics.csv`、`results/baseline_latency_detail.csv`，"
-                            "均为 patient-wise 划分实测。")
-                gr.Dataframe(value=table, interactive=False, wrap=True)
-                gr.Markdown(note)
+                _rc = pd.read_csv(RELIABILITY_CSV)
+                _n_pw = int((_rc["split"] == "patient_wise").sum())
+                _n_rd = int((_rc["split"] == "random").sum())
+                gr.HTML(_compare_lead_html(), elem_classes="rp-compare-lead")
                 _cmp_fig = BASE / "figures" / "compare.png"
                 if _cmp_fig.exists():
-                    gr.Image(value=str(_cmp_fig), label="可靠性对照图（同一 1D-CNN，两套划分协议）",
-                             show_download_button=False, height=380)
-                gr.Markdown("*图：柱高为多种子均值，误差棒为种子间标准差；"
-                            "patient-wise n=3，random n=5。详见 `results/reliability_test.txt`。*")
+                    gr.Image(value=str(_cmp_fig), show_label=False, show_download_button=False,
+                             height=430, elem_classes="rp-fig")
+                gr.HTML(f'<p class="rp-table-caption">柱高为多种子均值，误差棒为种子间标准差；'
+                        f'patient-wise n={_n_pw}，random n={_n_rd}。'
+                        f'完整检验见 <code>results/reliability_test.txt</code>。</p>',
+                        elem_classes="rp-caption")
+                gr.Markdown("### 主模型与降级方案\n\n"
+                            "下表用于部署选型；AUC 主行引用患者级多种子均值，基线为单次实测。",
+                            elem_classes="rp-text")
+                gr.HTML(table, elem_classes="rp-table")
+                gr.Markdown(note, elem_classes="rp-text")
 
             # ---------------- 标签页 3 ----------------
             with gr.Tab("关于与局限"):
-                gr.Markdown(build_about())
+                gr.HTML(_about_rail_html(), elem_classes="rp-about-rail")
+                gr.Markdown(build_about(), elem_classes="rp-text rp-about-body")
 
-        gr.Markdown(
-            "---\n"
-            "数据：MIT-BIH Arrhythmia Database v1.0.0（PhysioNet，ODC-By 1.0）｜"
-            "代码许可：MIT｜"
-            "阈值与建议文案来源：`results/triage_rules.csv`（由 `src/trust_design.py` 生成）"
-        )
+        gr.HTML(FOOTER_HTML)
     return demo
 
 
-def _perf_line() -> str:
+def _PERF_HTML() -> str:
+    """左栏底部的性能脚注（数字现读 results/，不写死）。"""
     try:
         m = pd.read_csv(MAIN_CSV).iloc[0]
         rl = RULES.set_index("tier")
-        return (f"AUC {float(m['auc']):.3f}｜ACC {float(m['acc']):.3f}｜Macro-F1 {float(m['f1_macro']):.3f}｜"
-                f"V 召回 {float(m['v_recall']):.3f}｜S 召回 {float(m['s_recall']):.3f}；"
-                f"三档覆盖率 低 {float(rl.loc['低风险','coverage'])*100:.1f}% / 中 {float(rl.loc['中风险','coverage'])*100:.1f}% / "
-                f"高 {float(rl.loc['高风险','coverage'])*100:.1f}%，低风险档漏诊率 {float(rl.loc['低风险','miss_rate_in_tier'])*100:.2f}%，"
-                f"高风险档误转诊率 {float(rl.loc['高风险','false_referral_in_tier'])*100:.2f}%。"
-                f"完整数字见「双模对比」与 README。")
+        low, mid, high = rl.loc["低风险"], rl.loc["中风险"], rl.loc["高风险"]
+        rel = pd.read_csv(RELIABILITY_CSV)
+        pw = rel[rel["split"] == "patient_wise"]["auc"]
+        return (
+            f'<span class="rp-meta-h">patient-wise · {len(pw)} 种子</span>'
+            f'<span class="rp-mono">AUC {pw.mean():.4f} ± {pw.std(ddof=1):.4f}</span><br>'
+            f'本权重 seed {int(rel[(rel["split"] == "patient_wise") & (rel["auc"] == float(m["auc"]))]["seed"].iloc[0])}'
+            f'：ACC {float(m["acc"]):.3f}，Macro-F1 {float(m["f1_macro"]):.3f}<br>'
+            f'覆盖率（低/中/高）{low["coverage"] * 100:.1f}% / {mid["coverage"] * 100:.1f}% / '
+            f'{high["coverage"] * 100:.1f}%<br>'
+            f'低风险档放行全部异常的 {low["abn_share_of_all"] * 100:.1f}%，'
+            f'高风险档误转诊 {high["false_referral_in_tier"] * 100:.1f}%。'
+        )
     except Exception:
-        return "性能数字待生成（请先运行阶段 5–7 脚本产出 results/）。"
+        return "结果表未加载；请检查 results/ 下的 CSV 是否完整。"
 
 
 def main() -> int:
