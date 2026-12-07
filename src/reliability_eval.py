@@ -274,16 +274,21 @@ def morphology_diagnostic(W: np.ndarray, df: pd.DataFrame, per_pat: int = 60,
 # ---------------------------------------------------------------------------
 def plot_compare(out: pd.DataFrame, obs: float, out_fig: Path,
                  n_pat: int, n_rnd: int) -> None:
-    metrics = [("auc", "AUC（宏平均 One-vs-Rest）", "#2c7fb8"),
-               ("f1_macro", "Macro-F1", "#e08b3c"),
-               ("mcc", "MCC", "#4c9f70")]
-    recalls = [("v_recall", "V 类（室性早搏）召回", "#c0392b"),
-               ("s_recall", "S 类（室上性早搏）召回", "#7b4fa0")]
+    metrics = [("auc", "AUC（宏平均 One-vs-Rest）", "#0E5A54"),
+               ("f1_macro", "Macro-F1", "#8F6210"),
+               ("mcc", "MCC", "#5C6B68")]
+    recalls = [("v_recall", "V 类（室性早搏）召回", "#9E3327"),
+               ("s_recall", "S 类（室上性早搏）召回", "#3F5C6B")]
     groups = [("patient_wise", "患者级划分\n(patient-wise)"), ("random", "随机划分\n(random)")]
     x = np.arange(len(groups))
 
-    fig, axes = plt.subplots(1, 2, figsize=(12.8, 5.2))
+    plt.rcParams.update({"axes.edgecolor": "#DADFD8", "axes.linewidth": 0.8,
+                         "axes.labelcolor": "#4B5755", "text.color": "#141B1C",
+                         "xtick.color": "#7B8682", "ytick.color": "#7B8682"})
+    fig, axes = plt.subplots(1, 2, figsize=(12.0, 4.7))
+    fig.patch.set_facecolor("#FFFFFF")
     for ax, items, w in ((axes[0], metrics, 0.26), (axes[1], recalls, 0.34)):
+        ax.set_facecolor("#FFFFFF")
         for i, (col, lab, color) in enumerate(items):
             means = [out.loc[out.split == sp, col].mean() for sp, _ in groups]
             stds = [out.loc[out.split == sp, col].std(ddof=1) for sp, _ in groups]
@@ -291,31 +296,34 @@ def plot_compare(out: pd.DataFrame, obs: float, out_fig: Path,
             xs = x + (i - (len(items) - 1) / 2) * w
             bars = ax.bar(xs, means, w * 0.92, yerr=stds, capsize=4, label=lab,
                           color=color, edgecolor="white", linewidth=0.8,
-                          error_kw=dict(elinewidth=1.2, ecolor="#333333", capthick=1.2))
+                          error_kw=dict(elinewidth=1.0, ecolor="#6B7773", capthick=1.0))
             for b, m, s in zip(bars, means, stds):
                 ax.text(b.get_x() + b.get_width() / 2, min(m + s + 0.03, 1.02),
                         f"{m:.3f}", ha="center", va="bottom", fontsize=8.5)
         ax.set_xticks(x)
-        ax.set_xticklabels([lab for _, lab in groups])
+        ax.set_xticklabels([lab for _, lab in groups], fontsize=9)
         ax.set_ylim(0, 1.32)          # 上方留白给图例，避免压住柱顶数值
         ax.set_yticks(np.arange(0, 1.01, 0.2))
-        ax.set_ylabel("指标取值")
-        ax.grid(axis="y", alpha=0.3, linestyle=":")
+        ax.set_ylabel("指标取值", fontsize=9)
+        ax.grid(axis="y", color="#DADFD8", linestyle=":", linewidth=0.7)
         ax.set_axisbelow(True)
-        ax.legend(frameon=False, loc="upper left", ncol=1, fontsize=9,
+        ax.legend(frameon=False, loc="upper left", ncol=1, fontsize=8.5,
                   handlelength=1.2, labelspacing=0.35)
         ax.spines[["top", "right"]].set_visible(False)
+        ax.tick_params(labelsize=8.5, length=3)
 
     axes[0].set_title(f"(a) 总体判别性能：随机划分系统性高估（ΔAUC = {obs:+.3f}）",
-                      fontsize=11)
-    axes[1].set_title("(b) 少数类召回：V 基本稳定、S 在严格划分下崩塌", fontsize=11)
+                      fontsize=10.5, loc="left", color="#4B5755")
+    axes[1].set_title("(b) 少数类召回：V 基本稳定、S 在严格划分下崩塌",
+                      fontsize=10.5, loc="left", color="#4B5755")
+    axes[1].set_ylabel("")            # 两栏共用左轴标题，避免挤在中间
     fig.suptitle(f"同一 1D-CNN 在两种数据划分协议下的性能对比"
                  f"（柱高=多种子均值，误差棒=种子间标准差；patient-wise n={n_pat}，"
-                 f"random n={n_rnd}）", fontsize=12.5)
+                 f"random n={n_rnd}）", fontsize=11.5, color="#141B1C")
     fig.text(0.5, 0.005, "全部数值为实测重训结果，未做平滑或人工设定；两套协议仅划分单元不同（患者 / 心拍）",
-             ha="center", fontsize=8.5, color="#555555")
-    fig.tight_layout(rect=(0, 0.04, 1, 0.97))
-    fig.savefig(out_fig, dpi=300, bbox_inches="tight")
+             ha="center", fontsize=8, color="#7B8682")
+    fig.tight_layout(rect=(0, 0.04, 1, 0.96))
+    fig.savefig(out_fig, dpi=200, bbox_inches="tight")
     plt.close(fig)
 
 
