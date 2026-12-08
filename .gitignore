@@ -1,6 +1,8 @@
-# ---- 模型权重：体积不大但属派生产物，按课程要求不入库 ----
-# 重新生成：python src/train_cnn.py（约 3–5 分钟，纯 CPU）
+# ---- 模型权重 ----
+# app.py 启动必需 → 唯一入库的权重是 models/best_cnn.pt（220 KB，见下方排除规则）。
+# 其余训练中间产物不入库；重新生成：python src/train_cnn.py（约 3–5 分钟，纯 CPU）
 models/*.pt
+!models/best_cnn.pt
 models/*.pth
 models/*.onnx
 models/*.pkl
@@ -36,6 +38,12 @@ logs_*.log
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# ---- Gradio 运行期状态（内含 --share 生成的证书与私钥，绝不入库） ----
+.gradio/
+
+# ---- 界面截图（仅本地复核用，README 不引用，不随仓库分发） ----
+figures/_ui_*.png
 
 # ---- 课程材料（不外发） ----
 医学人工智能导论课程项目_选题与实施手册.md

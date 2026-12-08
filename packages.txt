@@ -1,0 +1,4 @@
+# Hugging Face Space 构建时用 apt 安装的系统包。
+# fonts-noto-cjk：matplotlib 画图需要中文字体，否则图里的轴标签/标题会变成方框
+# （只会在 stderr 留一条 "Glyph missing" 警告，界面上看不出来）。
+fonts-noto-cjk

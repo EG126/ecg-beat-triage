@@ -1,11 +1,13 @@
-# 运行环境（纯 CPU 已验证：Windows 10/11 + Python 3.13）
+# 运行环境（纯 CPU；Windows + Python 3.13 实测，Hugging Face Space 用 Python 3.12 构建）
 # 版本号为本机实测可跑通的版本；换机复现请保持一致，避免 torch / numpy ABI 冲突。
 #
 # 安装：
 #   pip install -r requirements.txt
-# 若默认源下载的 torch 体积过大，可只装 CPU 版：
-#   pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
-#   pip install -r requirements.txt
+#
+# torch 从官方 CPU 索引取：PyPI 上的 torch-2.7.1 是 CUDA 版（linux 轮子 821 MB，还会带
+# nvidia-* 依赖，构建约 2–3 GB）。CPU 轮子在同版本下带 +cpu 本地版本号，PEP 440 里
+# 排序更高，因此下面的 torch==2.7.1 会被解析成 2.7.1+cpu。
+--extra-index-url https://download.pytorch.org/whl/cpu
 
 # ---- 主模型与推理 ----
 torch==2.7.1
