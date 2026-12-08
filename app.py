@@ -20,10 +20,14 @@
 用法：
     python app.py                     # 默认 http://127.0.0.1:7860
     python app.py --port 7861 --share # 换端口 / 生成公网临时链接
+
+云上（Hugging Face Space，sdk: gradio）：平台会注入 SPACE_ID / GRADIO_SERVER_PORT，
+此时默认监听 0.0.0.0 与平台端口；显式 --host/--port 仍然优先。
 """
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -68,6 +72,7 @@ IDX_N = CLASSES.index("N")
 WIN_PRE, WIN_POST = 90, 162                   # 与 data/processed/summary.json 一致
 WIN_LEN = WIN_PRE + WIN_POST                  # 252 点 @360 Hz = 0.7 s
 FS = 360
+WIN_MIN, WIN_MAX = WIN_LEN // 2, WIN_LEN * 2  # 上传波形可接受范围：0.35–1.4 s，超出即拒收
 
 DISCLAIMER = "**本系统为辅助参考，不替代医生诊断。** 输出仅为算法提示，最终判读与处置由具备资质的医师结合症状、病史与其他检查决定。"
 
@@ -110,14 +115,20 @@ class CNN1D(nn.Module):
 # 二、启动期加载（只读本地文件，不训练）
 # ---------------------------------------------------------------------------
 def load_assets() -> dict:
-    """返回 {"model", "ckpt", "rules", "t_lo", "t_hi", "T", ...}，任何一步缺失都降级处理。"""
-    a: dict = {"ok": False, "reason": ""}
+    """返回 {"model", "ckpt", "rules", "t_lo", "t_hi", "T", ...}。
+
+    权重或阈值表缺失时返回 ok=False，由「辅助判读」显示缺失说明；
+    其余 results/*.csv 缺失只降级对应区块（见 _PERF_HTML / build_ui 的兜底），不影响启动。
+    """
+    a: dict = {"ok": False, "reason": "", "missing": ""}
     if not CKPT.exists():
+        a["missing"] = "ckpt"
         a["reason"] = (f"未找到模型权重 `{CKPT.relative_to(BASE)}`。\n\n"
-                       "请先运行 `python src/train_cnn.py`（约 3–5 分钟，纯 CPU）生成权重，"
-                       "再重启本界面。仓库按课程要求不提交模型权重。")
+                       "仓库随代码附带这个权重（约 220 KB）；缺失通常是 clone 不完整或本地被清理过。"
+                       "本地重训：`python src/train_cnn.py`（约 3–5 分钟，纯 CPU，需先准备 data/processed）。")
         return a
     if not TRIAGE_CSV.exists():
+        a["missing"] = "rules"
         a["reason"] = (f"未找到转诊规则 `{TRIAGE_CSV.relative_to(BASE)}`。\n\n"
                        "请先运行 `python src/trust_design.py` 生成三档阈值与建议文案。")
         return a
@@ -237,9 +248,36 @@ def predict_wave(w: np.ndarray) -> dict:
 # ---------------------------------------------------------------------------
 # 四、绘图
 # ---------------------------------------------------------------------------
+# Linux 容器（如 HF Space）默认没有中文字体：matplotlib 会把汉字画成方框，只在 stderr
+# 留一条 "Glyph missing" 警告，界面上完全看不出来。这里先挑一个真实存在的字体；
+# 一个都没有就把图内标签切成英文，保证图和数值仍然可读。
+CJK_CANDIDATES = ("Noto Sans CJK SC", "Noto Sans CJK JP", "Source Han Sans SC",
+                  "AR PL UMing CN", "WenQuanYi Zen Hei", "WenQuanYi Micro Hei",
+                  "Microsoft YaHei", "SimHei", "PingFang SC")
+
+
+def _pick_cn_font() -> str | None:
+    try:
+        from matplotlib import font_manager
+
+        have = {f.name for f in font_manager.fontManager.ttflist}
+    except Exception:
+        return None
+    return next((n for n in CJK_CANDIDATES if n in have), None)
+
+
+CJK_FONT = _pick_cn_font()
+
+
 def setup_cn_font() -> None:
-    plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
+    fallback = [CJK_FONT] if CJK_FONT else []
+    plt.rcParams["font.sans-serif"] = fallback + ["DejaVu Sans", "Arial", "sans-serif"]
     plt.rcParams["axes.unicode_minus"] = False
+
+
+def _t(cn: str, en: str) -> str:
+    """有中文字体用中文标签，没有则退回英文，避免整张图变豆腐块。"""
+    return cn if CJK_FONT else en
 
 
 def plot_result(res: dict, wave_mv: np.ndarray) -> plt.Figure:
@@ -277,15 +315,19 @@ def plot_result(res: dict, wave_mv: np.ndarray) -> plt.Figure:
     hw = qrs_half_width(res["pred"])
     ax.axvspan(WIN_PRE - hw, WIN_PRE + hw, color=sub, alpha=0.06, zorder=1)
     ax.axvline(WIN_PRE, color=teal, ls=(0, (4, 3)), lw=1.0, zorder=4)
-    ax.text(WIN_PRE + 4, hi - 0.08 * (hi - lo), "R 峰", color=teal, fontsize=9, va="top")
+    ax.text(WIN_PRE + 4, hi - 0.08 * (hi - lo), _t("R 峰", "R peak"),
+            color=teal, fontsize=9, va="top")
     ax.text(WIN_PRE - hw + 3, lo + 0.02 * (hi - lo), f"QRS ±{hw / FS * 1000:.0f} ms",
             fontsize=8.5, color=faint, va="bottom")
     ax.set_xlim(0, WIN_LEN - 1)
     ax.set_ylim(lo, hi)
-    ax.set_xlabel("采样点（360 Hz；0 = R 峰前 250 ms）", fontsize=9)
-    ax.set_ylabel("幅值 mV（减基线）", fontsize=9)
-    ax.set_title(f"波形与 Grad-CAM 注意力  /  预测 {CLASSES[res['pred']]} "
-                 f"(p={res['probs'][res['pred']]:.3f})  /  {res['tier']}",
+    ax.set_xlabel(_t("采样点（360 Hz；0 = R 峰前 250 ms）",
+                     "Sample index (360 Hz; 0 = 250 ms before R peak)"), fontsize=9)
+    ax.set_ylabel(_t("幅值 mV（减基线）", "Amplitude (mV, baseline removed)"), fontsize=9)
+    ax.set_title(_t(f"波形与 Grad-CAM 注意力  /  预测 {CLASSES[res['pred']]} "
+                    f"(p={res['probs'][res['pred']]:.3f})  /  {res['tier']}",
+                    f"ECG beat & Grad-CAM  /  pred {CLASSES[res['pred']]} "
+                    f"(p={res['probs'][res['pred']]:.3f})  /  {TIER_EN.get(res['tier'], res['tier'])}"),
                  fontsize=10.5, loc="left", pad=10, color=sub)
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
@@ -308,7 +350,8 @@ def plot_result(res: dict, wave_mv: np.ndarray) -> plt.Figure:
                  color=ink if i == res["pred"] else faint,
                  fontweight="bold" if i == res["pred"] else "normal")
     axb.set_xlim(0, 1.10)
-    axb.set_xlabel(f"校准后概率（温度缩放 T={ASSETS['T']:.2f}）", fontsize=9)
+    axb.set_xlabel(_t(f"校准后概率（温度缩放 T={ASSETS['T']:.2f}）",
+                      f"Calibrated probability (temperature T={ASSETS['T']:.2f})"), fontsize=9)
     axb.set_yticks(range(len(CLASSES)))
     axb.set_yticklabels(CLASSES, fontsize=9)
     axb.invert_yaxis()
@@ -351,8 +394,16 @@ def read_uploaded(path: str | None) -> np.ndarray:
         sep = "," if p.suffix.lower() == ".csv" else None
         w = np.loadtxt(p, delimiter=sep).astype(np.float32).ravel()
     w = w[np.isfinite(w)]
-    if w.size < 32:
-        raise gr.Error("波形点数过少，无法判读。")
+    if w.size < WIN_MIN:
+        raise gr.Error(
+            f"波形只有 {w.size} 点（{w.size / FS:.2f} s），不足半拍，无法判读。"
+            f"请上传以 R 峰为中心、{WIN_LEN} 点的单拍切片（0.7 s @360 Hz）。")
+    if w.size > WIN_MAX:
+        raise gr.Error(
+            f"波形 {w.size} 点（{w.size / FS:.2f} s）超过单拍窗口上限 {WIN_MAX} 点"
+            f"（{WIN_MAX / FS:.2f} s）。本模型只接受以 R 峰为中心的一拍，"
+            f"不做 R 峰检测与切片；请先按 {WIN_LEN} 点切好再上传，"
+            f"或改用「示例心跳」查看完整判读流程。")
     if w.size != WIN_LEN:
         w = np.interp(np.linspace(0, w.size - 1, WIN_LEN), np.arange(w.size), w).astype(np.float32)
     return w
@@ -361,7 +412,8 @@ def read_uploaded(path: str | None) -> np.ndarray:
 def analyze(mode: str, sample_choice: str, uploaded: str | None):
     """返回 (判读结果卡 HTML, 图)。"""
     if not ASSETS["ok"]:
-        return (f'<div class="rp-report"><div class="rp-empty"><h3>缺少模型权重</h3>'
+        what = "缺少模型权重" if ASSETS.get("missing") == "ckpt" else "缺少转诊规则表"
+        return (f'<div class="rp-report"><div class="rp-empty"><h3>{what}</h3>'
                 f'<p>{ASSETS["reason"].replace(chr(10), "<br>")}</p></div></div>'), gr.update(visible=False)
 
     # ---- 取波形 ----
@@ -404,6 +456,7 @@ def fmt(x, nd=4):
 
 
 TIER_CLS = {"低风险": "low", "中风险": "mid", "高风险": "high"}
+TIER_EN = {"低风险": "low risk", "中风险": "mid risk", "高风险": "high risk"}
 
 
 def report_html(res: dict, src: str, truth, rr_txt: str, row: pd.Series) -> str:
@@ -427,6 +480,17 @@ def report_html(res: dict, src: str, truth, rr_txt: str, row: pd.Series) -> str:
         truth_txt = (f'<span class="{"rp-match" if same else "rp-mismatch"}">{truth} · '
                      f'{"一致" if same else "不一致"}</span>')
 
+    # 规则档位看的是 P(N)，argmax 看的是最大类别概率，两者可以不一致：
+    # P(N)=0.16 但 S=0.56 时仍进低风险档。这种卡片必须点明，否则"低风险/自动归档"
+    # 会和右侧的预测类别 S 互相打脸。
+    flag = ""
+    if tier == "低风险" and pred != "N":
+        flag = (f'<p class="rp-flag"><b>档位与类别不一致：</b>概率最高的类别是 {pred}'
+                f'（{float(p[res["pred"]]):.3f}），但 P(N) = {float(p[IDX_N]):.3f} 仍高于低风险阈值 '
+                f'{ASSETS["t_lo"]:.2f}，所以按规则落入低风险档。'
+                f'该档实测仍含 {float(row["miss_rate_in_tier"]) * 100:.2f}% 的真实异常，'
+                f'不能读作"正常"。</p>')
+
     return f"""
 <div class="rp-report {cls}">
   <section class="rp-decision">
@@ -434,6 +498,7 @@ def report_html(res: dict, src: str, truth, rr_txt: str, row: pd.Series) -> str:
       <span class="rp-label">三档转诊结论</span>
       <div class="rp-tierline"><strong class="rp-tier">{tier}</strong><span>{row['condition']}</span></div>
       <p class="rp-action">{row['action']}</p>
+      {flag}
     </div>
     <div class="rp-pred">
       <span class="rp-label">模型预测类别</span>
@@ -498,9 +563,11 @@ def build_compare() -> tuple[str, pd.DataFrame, str]:
     s_recall_mean = pw["s_recall"].mean()
     s_recall_lo, s_recall_hi = pw["s_recall"].min(), pw["s_recall"].max()
 
-    # 同信息量对照（31 维波形统计量 + LR，不含任何 RR）：用于解释与主模型的差异来源
+    # 同信息量对照（31 维波形统计量 + LR，不含任何 RR）：用于解释与主模型的差异来源。
+    # 统一取臂 A2：它和 CNN 用同一批 45,250 条训练心拍 fit，才是同信息量的比较；
+    # 臂 A1（全部 55,323 条训练心拍）只留在 README 的表里作旁证，界面不混用两臂数字。
     wi = pd.read_csv(WAVEINFO_CSV)
-    row = wi[wi["arm"].astype(str).str.startswith("A1")]
+    row = wi[wi["arm"].astype(str).str.startswith("A2")]
     auc_wave_lr = float(row["auc"].iloc[0]) if len(row) else float("nan")
     acc_wave_lr = float(row["acc"].iloc[0]) if len(row) else float("nan")
     c_row = wi[wi["arm"].astype(str).str.startswith("C ")]
@@ -575,11 +642,12 @@ XGBoost {fmt(bp.loc['xgboost', 'acc'], 3) if 'xgboost' in bp.index else '—'}�
 
 #### 第一层：排序能力
 
-只用波形统计量、不含任何 RR 的逻辑回归，patient-wise AUC 仍有 {fmt(auc_wave_lr, 3)}，
-高于主模型的 {auc_pw_mean:.3f}。差距集中在起搏拍（Q，AUC {fmt(_class_auc('B ', 'Q'), 3)} vs
-{fmt(_class_auc('A1', 'Q'), 3)}）与房早（S，{fmt(_class_auc('B ', 'S'), 3)} vs
-{fmt(_class_auc('A1', 'S'), 3)}）；室早（V）上主模型为 {fmt(_class_auc('B ', 'V'), 3)}，
-对照为 {fmt(_class_auc('A1', 'V'), 3)}。
+只用波形统计量、不含任何 RR 的逻辑回归（臂 A2，与 CNN 同批训练心拍），
+patient-wise AUC 仍有 {fmt(auc_wave_lr, 3)}，高于主模型的 {auc_pw_mean:.3f}。差距集中在起搏拍
+（Q，AUC {fmt(_class_auc('B ', 'Q'), 3)} vs {fmt(_class_auc('A2', 'Q'), 3)}）
+与房早（S，{fmt(_class_auc('B ', 'S'), 3)} vs {fmt(_class_auc('A2', 'S'), 3)}）；
+室早（V）上主模型为 {fmt(_class_auc('B ', 'V'), 3)}，对照为 {fmt(_class_auc('A2', 'V'), 3)}，
+正常拍（N）两者持平（{fmt(_class_auc('B ', 'N'), 3)} vs {fmt(_class_auc('A2', 'N'), 3)}）。
 
 把主模型这版全局平均池化特征接线性头也救不回来（AUC {fmt(auc_cnn_probe, 3)}），
 说明瓶颈在特征表示而非分类头（详见 `notes/同信息量对照.md`、`results/waveinfo_compare.csv`）。
@@ -813,6 +881,9 @@ button[role="tab"][aria-selected="true"]{color:var(--rp-accent)!important;font-w
 .rp-tier{font-family:var(--rp-serif);font-size:34px;line-height:1.2;color:var(--tier-color);font-weight:700;}
 .rp-tierline>span{font-family:var(--rp-mono);font-size:11px;color:var(--rp-sub);}
 .rp-action{font-size:15px;line-height:1.75;color:var(--rp-ink);font-weight:600;margin:12px 0 0;max-width:50ch;}
+.rp-flag{font-size:12.5px;line-height:1.7;color:var(--rp-ink);margin:10px 0 0;max-width:56ch;
+  padding:8px 11px;background:rgba(255,255,255,.55);border-left:3px solid var(--tier-color);}
+.rp-flag b{color:var(--tier-color);font-weight:600;}
 .rp-pred{padding-left:22px;border-left:1px solid var(--rp-rule);display:flex;flex-direction:column;align-items:flex-start;}
 .rp-class{font-family:var(--rp-mono);font-size:60px;line-height:1;color:var(--rp-ink);font-weight:600;letter-spacing:-.06em;}
 .rp-class-cn{font-size:11.5px;line-height:1.55;color:var(--rp-sub);margin-top:7px;}
@@ -1001,7 +1072,34 @@ def _head_html() -> str:
 """
 
 
-HEAD_HTML = _head_html()
+def _missing_block(what: str, exc: BaseException) -> str:
+    """构建期兜底：某个区块的结果表缺失/列名不符时，只降级这一块，不让整站起不来。"""
+    return (f'<div class="rp-report"><div class="rp-empty"><h3>{what}暂不可用</h3>'
+            f'<p>渲染失败：<code>{type(exc).__name__}: {exc}</code><br>'
+            f'请确认 <code>results/</code> 下的 CSV 齐全、且与当前 app.py 版本匹配。</p></div></div>')
+
+
+_HEAD_FALLBACK = """
+<div class="rp-head">
+  <div>
+    <div class="rp-kicker">MIT-BIH / AAMI EC57 / 1D-CNN</div>
+    <h1>心电心拍辅助判读</h1>
+    <p>从一段单导联心拍出发，先看低、中、高三档转诊建议，再核对五类校准概率与 Grad-CAM 波形定位。
+      启动只加载本地权重与结果表，不重新训练。</p>
+  </div>
+  <div class="rp-head-auc">
+    <span>patient-wise · 多种子宏平均 AUC</span>
+    <strong>未加载</strong>
+    <small>results/ 下的指标表缺失，页首数字暂不显示</small>
+  </div>
+</div>
+"""
+
+try:
+    HEAD_HTML = _head_html()
+except Exception as _head_exc:      # 缺 results/ 时页首只丢数字，标签页仍可打开
+    HEAD_HTML = _HEAD_FALLBACK
+    print(f"[警告] 页首指标未渲染：{type(_head_exc).__name__}: {_head_exc}")
 
 DISCLAIM_HTML = (
     '<div class="rp-disclaim"><b>本系统为辅助参考，不替代医生诊断。</b>'
@@ -1113,12 +1211,15 @@ def build_ui() -> gr.Blocks:
                 with gr.Row(equal_height=False, elem_classes="rp-layout"):
                     with gr.Column(scale=4, min_width=290, elem_classes="rp-panel"):
                         gr.HTML('<div class="rp-panel-title">选择一段心拍</div>'
-                                '<p class="rp-panel-sub">示例已按 R 峰对齐；上传波形会重采样到模型输入长度。</p>')
+                                '<p class="rp-panel-sub">示例已按 R 峰对齐；上传波形需是以 R 峰为中心的'
+                                f'单拍（{WIN_LEN} 点最佳，可接受 {WIN_MIN}–{WIN_MAX} 点），'
+                                '超出范围会直接拒收，不做 R 峰检测。</p>')
                         mode = gr.Radio(["示例心跳", "上传波形"], value="示例心跳",
                                         label="输入方式", info="示例取自 MIT-BIH patient-wise 测试侧")
                         sample = gr.Dropdown(choices=sample_choices, value=default_choice,
                                              label="选择示例心跳", visible=True)
-                        upload = gr.File(label="上传波形（.npy / .csv / .txt，252 点或自动重采样）",
+                        upload = gr.File(label=f"上传波形（.npy / .csv / .txt；单拍 {WIN_LEN} 点，"
+                                               f"可接受 {WIN_MIN}–{WIN_MAX} 点）",
                                          file_types=[".npy", ".csv", ".txt"], visible=False)
                         with gr.Row():
                             btn = gr.Button("开始判读", variant="primary", elem_classes="rp-btn")
@@ -1150,19 +1251,27 @@ def build_ui() -> gr.Blocks:
 
             # ---------------- 标签页 2 ----------------
             with gr.Tab("双模对比"):
-                note, table, _ = build_compare()
-                _rc = pd.read_csv(RELIABILITY_CSV)
-                _n_pw = int((_rc["split"] == "patient_wise").sum())
-                _n_rd = int((_rc["split"] == "random").sum())
-                gr.HTML(_compare_lead_html(), elem_classes="rp-compare-lead")
+                # 结果表缺失时只把这一页降级成说明，不让整站启动失败
+                try:
+                    note, table, _ = build_compare()
+                    _rc = pd.read_csv(RELIABILITY_CSV)
+                    _n_pw = int((_rc["split"] == "patient_wise").sum())
+                    _n_rd = int((_rc["split"] == "random").sum())
+                    _lead = _compare_lead_html()
+                    _caption = (f'<p class="rp-table-caption">柱高为多种子均值，误差棒为种子间标准差；'
+                                f'patient-wise n={_n_pw}，random n={_n_rd}。'
+                                f'完整检验见 <code>results/reliability_test.txt</code>。</p>')
+                except Exception as _exc:
+                    note = f"_对比页数字未加载：`{type(_exc).__name__}: {_exc}`_"
+                    table, _lead, _caption = _missing_block("双模对比", _exc), "", ""
+                if _lead:
+                    gr.HTML(_lead, elem_classes="rp-compare-lead")
                 _cmp_fig = BASE / "figures" / "compare.png"
                 if _cmp_fig.exists():
                     gr.Image(value=str(_cmp_fig), show_label=False, show_download_button=False,
                              height=430, elem_classes="rp-fig")
-                gr.HTML(f'<p class="rp-table-caption">柱高为多种子均值，误差棒为种子间标准差；'
-                        f'patient-wise n={_n_pw}，random n={_n_rd}。'
-                        f'完整检验见 <code>results/reliability_test.txt</code>。</p>',
-                        elem_classes="rp-caption")
+                if _caption:
+                    gr.HTML(_caption, elem_classes="rp-caption")
                 gr.Markdown("### 主模型与降级方案\n\n"
                             "下表用于部署选型；AUC 主行引用患者级多种子均值，基线为单次实测。",
                             elem_classes="rp-text")
@@ -1171,8 +1280,19 @@ def build_ui() -> gr.Blocks:
 
             # ---------------- 标签页 3 ----------------
             with gr.Tab("关于与局限"):
-                gr.HTML(_about_rail_html(), elem_classes="rp-about-rail")
-                gr.Markdown(build_about(), elem_classes="rp-text rp-about-body")
+                try:
+                    _rail = _about_rail_html()
+                except Exception as _exc:
+                    _rail = ""
+                    print(f"[警告] 侧栏口径速查未渲染：{type(_exc).__name__}: {_exc}")
+                if _rail:
+                    gr.HTML(_rail, elem_classes="rp-about-rail")
+                try:
+                    _about = build_about()
+                except Exception as _exc:
+                    _about = ""
+                    gr.HTML(_missing_block("关于与局限", _exc), elem_classes="rp-about-rail")
+                gr.Markdown(_about, elem_classes="rp-text rp-about-body")
 
         gr.HTML(FOOTER_HTML)
     return demo
@@ -1180,6 +1300,11 @@ def build_ui() -> gr.Blocks:
 
 def _PERF_HTML() -> str:
     """左栏底部的性能脚注（数字现读 results/，不写死）。"""
+    if not ASSETS["ok"]:
+        why = "模型权重" if ASSETS.get("missing") == "ckpt" else "转诊规则表"
+        return (f'<span class="rp-meta-h">{why}未加载</span>'
+                '「开始判读」与热图暂不可用；覆盖率与档内数字无法读取，'
+                '缺失原因见右侧结果卡。')
     try:
         m = pd.read_csv(MAIN_CSV).iloc[0]
         rl = RULES.set_index("tier")
@@ -1196,14 +1321,35 @@ def _PERF_HTML() -> str:
             f'低风险档放行全部异常的 {low["abn_share_of_all"] * 100:.1f}%，'
             f'高风险档误转诊 {high["false_referral_in_tier"] * 100:.1f}%。'
         )
-    except Exception:
-        return "结果表未加载；请检查 results/ 下的 CSV 是否完整。"
+    except FileNotFoundError as exc:
+        name = Path(exc.filename).name if exc.filename else "results/ 下的 CSV"
+        return (f'<span class="rp-meta-h">结果表缺失</span>'
+                f'找不到 <span class="rp-mono">{name}</span>；按 README 重新生成 results/ 后重启。')
+    except Exception as exc:
+        return (f'<span class="rp-meta-h">结果表读取失败</span>'
+                f'<span class="rp-mono">{type(exc).__name__}: {exc}</span>')
+
+
+def _default_host() -> str:
+    """本地只听回环；HF Space 会注入 SPACE_ID，必须听 0.0.0.0 才能被代理转发。"""
+    env = os.environ.get("GRADIO_SERVER_NAME")
+    if env:
+        return env
+    return "0.0.0.0" if os.environ.get("SPACE_ID") else "127.0.0.1"
+
+
+def _default_port() -> int:
+    for key in ("GRADIO_SERVER_PORT", "PORT"):
+        val = os.environ.get(key, "")
+        if val.isdigit():
+            return int(val)
+    return 7860
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--port", type=int, default=7860)
-    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=_default_port())
+    ap.add_argument("--host", default=_default_host())
     ap.add_argument("--share", action="store_true", help="生成 gradio 公网临时链接")
     args = ap.parse_args()
 
@@ -1212,6 +1358,7 @@ def main() -> int:
         print("[提示] 界面仍会启动，但「辅助判读」标签页会显示缺失说明。")
 
     demo = build_ui()
+    print(f"[启动] http://{args.host}:{args.port}")
     demo.launch(server_name=args.host, server_port=args.port, share=args.share,
                 show_error=True, inbrowser=False)
     return 0
