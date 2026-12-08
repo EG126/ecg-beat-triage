@@ -3,10 +3,20 @@ title: 心电心拍辅助判读 · MIT-BIH AAMI 五分类
 emoji: 🫀
 colorFrom: gray
 colorTo: teal
+license: MIT
+domain:
+  - medical
+  - time-series
+tags:
+  - ecg
+  - mit-bih
+  - aami
+  - grad-cam
+  - probability-calibration
 sdk: gradio
 sdk_version: 5.49.1
 app_file: app.py
-python_version: "3.12"
+python_version: "3.11"
 pinned: false
 ---
 
@@ -15,7 +25,7 @@ pinned: false
 > 输入一段单导联心电的**单拍波形**，输出 AAMI EC57 五类（N/S/V/F/Q）概率、风险等级（低/中/高）、
 > 与等级绑定的转诊建议，以及一张可核对的 **Grad-CAM 波形热图**——纯 CPU、离线、可解释。
 
-![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.7.1%20CPU-EE4C2C?logo=pytorch&logoColor=white)
 ![Gradio](https://img.shields.io/badge/UI-Gradio%205.49-F97316)
 ![License](https://img.shields.io/badge/License-MIT-2ea44f)
@@ -50,8 +60,8 @@ pinned: false
 
 ## 安装
 
-要求 **Python ≥ 3.12**（本地实测 3.13.14；Hugging Face Space 用 3.12 构建，固定版本的依赖均有
-cp312 linux wheel）。纯 CPU，无需 GPU。
+要求 **Python ≥ 3.11**（本地实测 3.13.14；魔搭创空间的基础镜像 `ubuntu22.04-py311-torch2.9.1`
+是 3.11，本仓库固定的依赖版本在这两个解释器上都实测可装）。纯 CPU，无需 GPU。
 
 ```bash
 git clone https://github.com/EG126/ecg-beat-triage.git
@@ -116,6 +126,32 @@ python app.py --port 7861 --share    # 换端口 / 生成公网临时链接
 常用参数：`python src/train_cnn.py --smoke`（每类 10 条冒烟）、
 `python src/reliability_eval.py --smoke`（2 轮小规模自检）、
 `python src/trust_design.py --skip-cam`（只跑校准与转诊）。
+
+## 在线部署（魔搭创空间）
+
+CPU 资源免费、国内直连，Gradio SDK 与 `5.49.1` 版本都在平台支持列表内。创空间本质是一个 git
+仓库，推送即构建，**默认分支是 `master`**（不是 `main`）。
+
+| 部署参数 | 取值 |
+| --- | --- |
+| `sdk_type` | `gradio` |
+| `sdk_version` | `5.49.1` |
+| `resource_configuration` | `platform/2v-cpu-16g-mem`（2 vCPU / 16 GB，免费） |
+| `base_image` | `ubuntu22.04-py311-torch2.9.1-modelscope1.35.0`（Python 3.11） |
+
+```bash
+# 令牌在 https://modelscope.cn/my/myaccesstoken 获取，只走命令行、不写进 .git/config
+git remote add modelscope https://www.modelscope.cn/studios/<用户名>/ecg-beat-triage.git
+git push "https://oauth2:$MODELSCOPE_API_TOKEN@www.modelscope.cn/studios/<用户名>/ecg-beat-triage.git" \
+         main:master
+```
+
+- 监听地址不需要额外配置：`app.py` 的 `_default_host()` 在容器内一律绑 `0.0.0.0`，
+  本地仍然只绑 `127.0.0.1`（容器检测见该函数）。
+- 图内中文依赖系统字体。创空间镜像不带中文字体、也没有 apt 钩子可用，`app.py` 会自动把图内标签
+  切成英文（`CJK_FONT` 为 `None` 时），界面正文仍是中文。需要中文图注时把字体文件放进仓库并在
+  `CJK_FONT` 候选表里指向它。
+- `packages.txt` 只对 Hugging Face Space 生效，创空间不读。
 
 ## 系统性能（patient-wise 测试集：54,129 拍 / 24 位未参与训练的患者）
 
@@ -218,8 +254,8 @@ python app.py --port 7861 --share    # 换端口 / 生成公网临时链接
 ```
 .
 ├── app.py                      # ★ 核心交付物：Gradio 三标签页辅助判读界面
-├── requirements.txt            # 固定版本依赖（Python ≥3.12）
-├── packages.txt                # HF Space 构建用 apt 包（fonts-noto-cjk）
+├── requirements.txt            # 固定版本依赖（Python ≥3.11）
+├── packages.txt                # apt 包清单（fonts-noto-cjk）；HF Space 会自动装，魔搭不读，见下方部署说明
 ├── LICENSE                     # MIT
 ├── README.md
 ├── data/
