@@ -1125,6 +1125,25 @@ EMPTY_REPORT = f"""
 </div>
 """
 
+def pending_report(mode: str, sample_choice: str = "") -> tuple:
+    """输入变了就把旧结论撤下：避免右侧概率还停在上一条，与左侧选择对不上。"""
+    if mode == "上传波形":
+        head = "已切换到「上传波形」"
+        body = (f"选择单拍波形（{WIN_LEN} 点最佳，可接受 {WIN_MIN}–{WIN_MAX} 点）后，"
+                "点「开始判读」。")
+    else:
+        row = SAMPLES[SAMPLES["choice"] == sample_choice] if not SAMPLES.empty else SAMPLES
+        if len(row):
+            r = row.iloc[0]
+            head = f"已选择 {r['sample_id']}"
+            body = (f"真实标注 {r['aami_label']} · 患者 {int(r['patient_id'])}。"
+                    "点「开始判读」生成五类概率与该拍的转诊档位。")
+        else:
+            head, body = "已切换示例", "点「开始判读」生成结论。"
+    return (f'<div class="rp-report"><div class="rp-empty"><h3>{head}</h3>'
+            f'<p>{body}</p></div></div>'), gr.update(visible=False)
+
+
 FOOTER_HTML = """
 <div class="rp-footer">
   <div><b>数据</b><br>MIT-BIH Arrhythmia Database v1.0.0 · PhysioNet · ODC-By 1.0</div>
@@ -1231,14 +1250,19 @@ def build_ui() -> gr.Blocks:
                 plot = gr.Plot(show_label=False, visible=False, elem_classes="rp-fig",
                                label="波形与 Grad-CAM 热图")
 
-                def _toggle(m):
+                def _toggle(m, ch):
                     return (gr.update(visible=(m == "示例心跳")),
-                            gr.update(visible=(m == "上传波形")))
+                            gr.update(visible=(m == "上传波形")),
+                            *pending_report(m, ch))
 
-                mode.change(_toggle, inputs=mode, outputs=[sample, upload])
+                # 判读只由按钮显式触发：换样本/切模式/换文件都先撤下旧结论
+                mode.change(_toggle, inputs=[mode, sample],
+                            outputs=[sample, upload, report, plot])
                 btn.click(analyze, inputs=[mode, sample, upload],
                           outputs=[report, plot], api_name="analyze")
-                sample.change(analyze, inputs=[mode, sample, upload],
+                sample.change(pending_report, inputs=[mode, sample],
+                              outputs=[report, plot])
+                upload.change(pending_report, inputs=[mode, sample],
                               outputs=[report, plot])
 
                 def _rand():
