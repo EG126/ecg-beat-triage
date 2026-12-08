@@ -21,8 +21,8 @@
     python app.py                     # 默认 http://127.0.0.1:7860
     python app.py --port 7861 --share # 换端口 / 生成公网临时链接
 
-云上（Hugging Face Space，sdk: gradio）：平台会注入 SPACE_ID / GRADIO_SERVER_PORT，
-此时默认监听 0.0.0.0 与平台端口；显式 --host/--port 仍然优先。
+云上（魔搭创空间 / Hugging Face Space，sdk: gradio）：平台会注入自己的环境变量并跑在容器里，
+此时默认监听 0.0.0.0 与平台端口（容器检测见 _default_host）；显式 --host/--port 仍然优先。
 """
 from __future__ import annotations
 
@@ -1330,12 +1330,33 @@ def _PERF_HTML() -> str:
                 f'<span class="rp-mono">{type(exc).__name__}: {exc}</span>')
 
 
+def _in_container() -> bool:
+    """判断是否跑在容器里（HF Space、魔搭创空间都是容器，本地不是）。"""
+    try:
+        if Path("/.dockerenv").exists():          # Docker / containerd 都会建这个文件
+            return True
+        cgroup = Path("/proc/1/cgroup")
+        if cgroup.exists():
+            text = cgroup.read_text(errors="ignore")
+            return any(k in text for k in ("docker", "containerd", "kubepods", "lxc"))
+    except Exception:
+        pass
+    return False
+
+
 def _default_host() -> str:
-    """本地只听回环；HF Space 会注入 SPACE_ID，必须听 0.0.0.0 才能被代理转发。"""
+    """本地只听回环；云平台（HF Space / 魔搭创空间）必须听 0.0.0.0 才能被代理转发。
+
+    平台注入的环境变量各不相同（HF 是 SPACE_ID），所以除环境变量外再用"是否在容器内"
+    做兜底：容器里一律 0.0.0.0，避免绑在 127.0.0.1 导致外部 502。
+    """
     env = os.environ.get("GRADIO_SERVER_NAME")
     if env:
         return env
-    return "0.0.0.0" if os.environ.get("SPACE_ID") else "127.0.0.1"
+    for key in ("SPACE_ID", "MODELSCOPE_STUDIO_ID", "MODELSCOPE_ENV", "PORT"):
+        if os.environ.get(key):
+            return "0.0.0.0"
+    return "0.0.0.0" if _in_container() else "127.0.0.1"
 
 
 def _default_port() -> int:

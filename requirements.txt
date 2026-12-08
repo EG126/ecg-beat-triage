@@ -1,5 +1,10 @@
-# 运行环境（纯 CPU；Windows + Python 3.13 实测，Hugging Face Space 用 Python 3.12 构建）
-# 版本号为本机实测可跑通的版本；换机复现请保持一致，避免 torch / numpy ABI 冲突。
+# 运行环境（纯 CPU）
+#
+# 目标解释器：**Python 3.11**（魔搭创空间的基础镜像 ubuntu22.04-py311-torch2.9.1 是 3.11）。
+# 本地开发用 3.13.14 跑同一组版本，两处一致。版本选择受 3.11 约束：numpy 2.5.5 / scipy 1.18.1 /
+# scikit-learn 1.9.1 / matplotlib 3.11.2 / xgboost 3.4.1 都要求 Python >= 3.12，因此在 3.11 上
+# 降到下面这些（实测 pip 在 py3.11 平台标签下可解析出全部轮子）。
+# pandas 刻意留在 2.x：3.x 是大版本变更，src/ 里的重建脚本没在 3.x 上验证过。
 #
 # 安装：
 #   pip install -r requirements.txt
@@ -11,21 +16,21 @@
 
 # ---- 主模型与推理 ----
 torch==2.7.1
-numpy==2.5.5
+numpy==2.4.6
 
 # ---- 数据处理与评估 ----
 pandas==2.3.3
-scikit-learn==1.9.1
-scipy==1.18.1
+scikit-learn==1.8.0
+scipy==1.17.1
 
 # ---- 绘图（训练曲线、可靠性图、Grad-CAM 热图） ----
-matplotlib==3.11.2
+matplotlib==3.10.9
 
 # ---- 界面（核心交付物 app.py） ----
 gradio==5.49.1
 
 # ---- 降级方案（src/baseline_hrv.py） ----
-xgboost==3.4.1
+xgboost==3.2.0
 
 # ---- 数据下载与读取（data/*.py，仅重建数据集时需要） ----
 wfdb==6.1.0
