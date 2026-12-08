@@ -15,7 +15,7 @@ pinned: false
 > 输入一段单导联心电的**单拍波形**，输出 AAMI EC57 五类（N/S/V/F/Q）概率、风险等级（低/中/高）、
 > 与等级绑定的转诊建议，以及一张可核对的 **Grad-CAM 波形热图**——纯 CPU、离线、可解释。
 
-![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.7.1%20CPU-EE4C2C?logo=pytorch&logoColor=white)
 ![Gradio](https://img.shields.io/badge/UI-Gradio%205.49-F97316)
 ![License](https://img.shields.io/badge/License-MIT-2ea44f)
