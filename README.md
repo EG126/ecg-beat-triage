@@ -1,3 +1,15 @@
+---
+title: 心电心拍辅助判读 · MIT-BIH AAMI 五分类
+emoji: 🫀
+colorFrom: gray
+colorTo: teal
+sdk: gradio
+sdk_version: 5.49.1
+app_file: app.py
+python_version: "3.12"
+pinned: false
+---
+
 # 心电心拍五分类辅助判读系统
 
 > 输入一段单导联心电的**单拍波形**，输出 AAMI EC57 五类（N/S/V/F/Q）概率、风险等级（低/中/高）、
@@ -27,7 +39,7 @@
 - **辅助判读界面（核心交付物）**：Gradio 三标签页，选示例心跳或上传波形 → 五类校准概率 +
   风险等级 + 转诊建议 + Grad-CAM 热图；启动只读本地权重与规则表，**不重新训练**。
 - **五分类 + 温度校准**：1D-CNN 输出 logits，用验证集拟合的单一温度 T=0.78 校准；
-  测试集 ECE 0.1637 → 0.1275，Brier 0.4504 → 0.4402。
+  测试集 ECE 0.1637 → 0.1275，Brier 0.4503 → 0.4402。
 - **三档转诊规则**：风险分数 s = 1 − P(N)，阈值 t_lo=0.84 / t_hi=0.95（均在验证集上选点，
   测试集不参与），阈值与建议文案写在 `results/triage_rules.csv`，界面直接读取，不在代码里另写一套。
 - **可解释性**：1D Grad-CAM 挂在最后一层卷积特征图（128×31），标出注意力落在 QRS 还是 T/P 波；
@@ -38,7 +50,8 @@
 
 ## 安装
 
-要求 **Python 3.13**（实测 3.13.14；3.10–3.12 未验证）。纯 CPU，无需 GPU。
+要求 **Python ≥ 3.12**（本地实测 3.13.14；Hugging Face Space 用 3.12 构建，固定版本的依赖均有
+cp312 linux wheel）。纯 CPU，无需 GPU。
 
 ```bash
 git clone https://github.com/EG126/ecg-beat-triage.git
@@ -47,10 +60,13 @@ python -m venv .venv && .venv\Scripts\activate      # Windows；Linux/macOS 用 
 pip install -r requirements.txt
 ```
 
-- `torch==2.7.1` 默认装 CPU 版即可；若源里体积过大，可先
-  `pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu` 再装其余依赖。
-- 仓库**不包含**模型权重与完整数据集（见 `.gitignore`）。首次运行需按下面顺序产出：
-  数据 → 主模型权重 → 规则表，界面才能工作。
+- `requirements.txt` 已带 `--extra-index-url https://download.pytorch.org/whl/cpu`，`torch==2.7.1`
+  会解析成 CPU 轮子（~180 MB），不会拉 821 MB 的 CUDA 版及其 nvidia-* 依赖。
+- 仓库**附带**运行所需的最小产物：`models/best_cnn.pt`（220 KB）+ `results/*.csv`，
+  clone 后直接 `python app.py` 就能用；完整数据集（`data/raw`、`data/processed`）不在库内，
+  只有重训/重算指标时才需要按下面顺序重建：数据 → 主模型权重 → 规则表。
+- 界面依赖运行时产物，缺任一 CSV 只降级对应区块、不会让站点起不来（见 `app.py` 的
+  `_PERF_HTML` 与 `build_ui` 兜底）。
 
 ## 一键运行（4 条命令）
 
@@ -89,7 +105,8 @@ python src/trust_design.py
 >
 > 也可以一条命令跑完整条链路：`bash reproduce.sh`（约 35 min，纯 CPU）。
 
-启动界面（需先有 ② 的 `models/best_cnn.pt` 与 ④ 的 `results/triage_rules.csv`）：
+启动界面（`models/best_cnn.pt` 与 `results/*.csv` 已随仓库分发，clone 后可直接启动；
+只有重训/重算指标时才需要先跑 ② 与 ④）：
 
 ```bash
 python app.py                        # http://127.0.0.1:7860
@@ -114,7 +131,7 @@ python app.py --port 7861 --share    # 换端口 / 生成公网临时链接
 - **为什么第一行不是 0.7770**：0.7770 是种子 42/43/44 里最好的那一次。同一配方三种子的 AUC 是
   0.777 / 0.681 / 0.726，S 类召回从 0.308 一路掉到 0.065——**S 类根本不是学到的，是种子运气**，
   对外只能报均值 ± 标准差，并把 S 类标为不可用。
-- 概率校准：验证集拟合 T=0.78（按 ECE 选点），测试集 ECE 0.1637 → 0.1275、Brier 0.4504 → 0.4402，
+- 概率校准：验证集拟合 T=0.78（按 ECE 选点），测试集 ECE 0.1637 → 0.1275、Brier 0.4503 → 0.4402，
   **但 NLL 从 1.0419 恶化到 1.1553**；按 NLL 选点的 T=1.2814 则 NLL 1.0419 → 0.9868、ECE 反而升到 0.2159。
   单温度只能在 ECE 与 NLL 之间取舍，两者都写进 `results/calibration_metrics.csv`，不挑好看的那一行报。
 - **随机划分的 0.9638 不可对外引用**：ΔAUC = +0.2360，bootstrap 95% CI [+0.1873, +0.2817]，
@@ -138,8 +155,11 @@ python app.py --port 7861 --share    # 换端口 / 生成公网临时链接
 | D | CNN logits + 5 个类偏置 | 事后偏置（验证集调） | 0.7998 | 0.7157 | 0.3262 |
 | E | 31 统计 + GAP + GMP | LR（balanced，线性拼接预览） | 0.8455 | 0.5721 | 0.3542 |
 
-- **差距集中在 Q 与 S，不是全局**：逐类 AUC 上 Q 是 0.600（CNN）vs 0.938（LR）、S 是 0.800 vs 0.900，
-  而 N 持平（0.913 vs 0.916）、**V 上 CNN 更好**（0.933 vs 0.925）。宏平均差 0.091 里，Q 一类贡献 +0.068。
+- **臂的选择**：A2 与 CNN 用同一批 45,250 条训练心拍 fit，是同信息量比较的主对照；A1（全部
+  55,323 条训练患者数据）只作旁证。下面所有逐类与差值数字统一取 **A2**，界面也是 A2，不复用 A1。
+- **差距集中在 Q 与 S，不是全局**：逐类 AUC 上 Q 是 0.600（臂 B，CNN）vs 0.938（臂 A2，LR）、
+  S 是 0.800 vs 0.900，而 N 持平（0.913 vs 0.916）、**V 上 CNN 更好**（0.933 vs 0.925）。
+  宏平均差 0.091（0.8677 − 0.7770）里，Q 一类贡献 +0.068。
 - **换分类头救不回来**：同一批 128 维 GAP 特征接 LR 只有 0.7712，比 CNN 自己的 softmax 还低 0.006——
   瓶颈在特征表示，不在分类头、也不在类别权重。事后调 5 个类偏置（臂 D）宏 F1 从 0.407 掉到 0.324，同样不可行。
 - **均值池化稀释了起搏钉**：GAP 换成 GAP+GMP 后 Q 的 AUC 从 0.671 升到 0.786（窄瞬变只占 2–3 个采样点，
@@ -198,7 +218,8 @@ python app.py --port 7861 --share    # 换端口 / 生成公网临时链接
 ```
 .
 ├── app.py                      # ★ 核心交付物：Gradio 三标签页辅助判读界面
-├── requirements.txt            # 固定版本依赖（Python 3.13）
+├── requirements.txt            # 固定版本依赖（Python ≥3.12）
+├── packages.txt                # HF Space 构建用 apt 包（fonts-noto-cjk）
 ├── LICENSE                     # MIT
 ├── README.md
 ├── data/
@@ -212,7 +233,7 @@ python app.py --port 7861 --share    # 换端口 / 生成公网临时链接
 │   ├── train_cnn.py            # ② 主模型：轻量 1D-CNN（含 Grad-CAM 所需特征图）
 │   ├── reliability_eval.py     # ③ 可靠性验证：patient-wise vs random + 统计检验
 │   └── trust_design.py         # ④ 温度校准 + 三档转诊规则 + 1D Grad-CAM
-├── models/                     # （不入库）best_cnn.pt，由 ② 生成
+├── models/best_cnn.pt          # 入库：界面启动必需（220 KB），由 ② 生成
 ├── results/                    # 指标表与报告（入库）
 │   ├── main_metrics.csv        #   主模型 patient-wise 指标
 │   ├── system_profile.csv      #   参数量、模型大小、训练耗时、单条延迟
@@ -247,7 +268,8 @@ python app.py --port 7861 --share    # 换端口 / 生成公网临时链接
    换人群、换导联、换采样率
    必须重新标定；低风险档覆盖率 80% 是按"人工只留 20%"的容量假设定的，实际运营需按复核能力调整。
 5. **低风险档仍有漏诊**：覆盖率约 80% 时档内真实异常 6.95%（其中"判成 N 却非 N" 4.51%），放行了
-   25.79% 的异常；若用于筛查，建议把覆盖压到 65–70%（对应档内异常约 5.3%，人工量涨约三倍）。
+   25.79% 的异常；若用于筛查，可把覆盖压到 65–70%（`triage_curve.csv` 实测：档内异常 5.33%、
+   放行异常降到 16.25%），代价是人工复核量从 20.9% 涨到 35.0%——约 **1.7 倍**，不是三倍。
 6. **热图不是诊断证据**：Grad-CAM 只说明"模型看了哪里"，不说明"医学上为什么"；特征图仅 31 点，
    时间分辨率约 8 个采样点，不能当精细定位使用。
 7. **拍级分类 ≠ 患者诊断**：房早/室早的临床意义取决于负荷、症状与基础心脏病，需要患者级聚合，
