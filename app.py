@@ -72,7 +72,9 @@ IDX_N = CLASSES.index("N")
 WIN_PRE, WIN_POST = 90, 162                   # 与 data/processed/summary.json 一致
 WIN_LEN = WIN_PRE + WIN_POST                  # 252 点 @360 Hz = 0.7 s
 FS = 360
-WIN_MIN, WIN_MAX = WIN_LEN // 2, WIN_LEN * 2  # 上传波形可接受范围：0.35–1.4 s，超出即拒收
+# 上传波形必须正好是 WIN_LEN 点。模型不知道输入的真实采样率与 R 峰位置，任何"拉成 252 点"
+# 的重采样都会改掉时基（1.4 s 被压成 0.7 s、QRS 宽度减半），概率与横轴标注同时失真，
+# 因此宁可拒收并说明原因，也不做静默插值。
 
 DISCLAIMER = "**本系统为辅助参考，不替代医生诊断。** 输出仅为算法提示，最终判读与处置由具备资质的医师结合症状、病史与其他检查决定。"
 
@@ -117,7 +119,10 @@ class CNN1D(nn.Module):
 def load_assets() -> dict:
     """返回 {"model", "ckpt", "rules", "t_lo", "t_hi", "T", ...}。
 
-    权重或阈值表缺失时返回 ok=False，由「辅助判读」显示缺失说明；
+    权重、转诊阈值表、校准温度三者缺任一项都返回 ok=False，由「辅助判读」显示缺失说明。
+
+    温度必须硬失败：t_lo / t_hi 是在 T=0.78 校准后的分数上定的，缺 T 时若退回 1.0，
+    档位仍按旧阈值切，判读结论会错而且界面看不出来——所以它和权重同级，不做静默降级。
     其余 results/*.csv 缺失只降级对应区块（见 _PERF_HTML / build_ui 的兜底），不影响启动。
     """
     a: dict = {"ok": False, "reason": "", "missing": ""}
@@ -133,6 +138,24 @@ def load_assets() -> dict:
                        "请先运行 `python src/trust_design.py` 生成三档阈值与建议文案。")
         return a
 
+    if not CALIB_CSV.exists():
+        a["missing"] = "calib"
+        a["reason"] = (f"未找到校准参数 `{CALIB_CSV.relative_to(BASE)}`。\n\n"
+                       "三档阈值是在校准后（T=0.78）的风险分数上定的；缺温度时若按 T=1.0 判读，"
+                       "档位与覆盖率都会失真，因此这里不降级、直接停用判读。\n"
+                       "请重跑 `python src/trust_design.py` 生成校准表。")
+        return a
+
+    cal = pd.read_csv(CALIB_CSV)
+    cal_row = cal[(cal["split"] == "test") & (cal["stage"] == "after_ece")]
+    if not len(cal_row):
+        a["missing"] = "calib"
+        a["reason"] = (f"`{CALIB_CSV.relative_to(BASE)}` 里没有 split=test × stage=after_ece 这一行，"
+                       "取不到部署温度 T。\n\n"
+                       "请确认第三列口径未被改动，或重跑 `python src/trust_design.py`。")
+        return a
+    T = float(cal_row["temperature"].iloc[0])
+
     ckpt = torch.load(CKPT, map_location="cpu", weights_only=False)
     model = CNN1D(n_classes=ckpt["n_classes"], channels=tuple(ckpt["channels"]),
                   kernel_size=ckpt["kernel_size"], dropout=ckpt["dropout"])
@@ -144,14 +167,7 @@ def load_assets() -> dict:
     t_lo = float(rules["threshold_t_lo"].iloc[0])
     t_hi = float(rules["threshold_t_hi"].iloc[0])
 
-    # 温度缩放系数：部署值取"按验证集 ECE 选点"那一行（见 notes/转诊规则设计.md 的取舍）
-    T = 1.0
-    if CALIB_CSV.exists():
-        cal = pd.read_csv(CALIB_CSV)
-        row = cal[(cal["split"] == "test") & (cal["stage"] == "after_ece")]
-        if len(row):
-            T = float(row["temperature"].iloc[0])
-
+    # T 已在上面取到并校验过（部署值 = 按验证集 ECE 选点那一行，取舍见 notes/转诊规则设计.md）
     a.update({"ok": True, "model": model, "ckpt": ckpt, "rules": rules,
               "t_lo": t_lo, "t_hi": t_hi, "T": T})
     return a
@@ -394,25 +410,21 @@ def read_uploaded(path: str | None) -> np.ndarray:
         sep = "," if p.suffix.lower() == ".csv" else None
         w = np.loadtxt(p, delimiter=sep).astype(np.float32).ravel()
     w = w[np.isfinite(w)]
-    if w.size < WIN_MIN:
-        raise gr.Error(
-            f"波形只有 {w.size} 点（{w.size / FS:.2f} s），不足半拍，无法判读。"
-            f"请上传以 R 峰为中心、{WIN_LEN} 点的单拍切片（0.7 s @360 Hz）。")
-    if w.size > WIN_MAX:
-        raise gr.Error(
-            f"波形 {w.size} 点（{w.size / FS:.2f} s）超过单拍窗口上限 {WIN_MAX} 点"
-            f"（{WIN_MAX / FS:.2f} s）。本模型只接受以 R 峰为中心的一拍，"
-            f"不做 R 峰检测与切片；请先按 {WIN_LEN} 点切好再上传，"
-            f"或改用「示例心跳」查看完整判读流程。")
     if w.size != WIN_LEN:
-        w = np.interp(np.linspace(0, w.size - 1, WIN_LEN), np.arange(w.size), w).astype(np.float32)
-    return w
+        raise gr.Error(
+            f"波形是 {w.size} 点，本模型只接受正好 {WIN_LEN} 点（以 R 峰为中心、"
+            f"R 峰前 {WIN_PRE} 点 / 后 {WIN_POST} 点，按 360 Hz 即 0.7 s）的单拍切片。\n"
+            f"不做自动重采样：模型不知道你的采样率与 R 峰位置，硬拉成 {WIN_LEN} 点会改掉时基，"
+            f"概率和横轴标注都会失真。请先按 {WIN_LEN} 点切好再上传，"
+            f"或改用「示例心跳」查看完整判读流程。")
+    return w.astype(np.float32)
 
 
 def analyze(mode: str, sample_choice: str, uploaded: str | None):
     """返回 (判读结果卡 HTML, 图)。"""
     if not ASSETS["ok"]:
-        what = "缺少模型权重" if ASSETS.get("missing") == "ckpt" else "缺少转诊规则表"
+        what = {"ckpt": "缺少模型权重", "rules": "缺少转诊规则表",
+                "calib": "缺少校准参数"}.get(ASSETS.get("missing"), "缺少运行所需文件")
         return (f'<div class="rp-report"><div class="rp-empty"><h3>{what}</h3>'
                 f'<p>{ASSETS["reason"].replace(chr(10), "<br>")}</p></div></div>'), gr.update(visible=False)
 
@@ -464,6 +476,16 @@ def report_html(res: dict, src: str, truth, rr_txt: str, row: pd.Series) -> str:
     tier, pred = res["tier"], CLASSES[res["pred"]]
     p = res["probs"]
     cls = TIER_CLS.get(tier, "mid")
+
+    if CAM_STATS.get("ok"):
+        cam_ref = (f"300 条随机正确心拍上，峰值落入 QRS 窗的比例 "
+                   f"{CAM_STATS['share_peak_in_qrs'] * 100:.1f}%，窗内权重均值 "
+                   f"{CAM_STATS['mean_qrs_mass']:.3f}（窗宽占比 "
+                   f"{CAM_STATS['mean_qrs_window_share']:.3f}），按类拆分见 README；"
+                   f"热图只说明模型关注的位置，供医师独立复核，不构成诊断证据")
+    else:
+        cam_ref = ("`results/gradcam_localization.csv` 缺失，逐类定位统计不可用；"
+                   "热图本身仍按当前波形计算，只说明模型关注的位置，不构成诊断证据")
 
     rows = []
     for i, c in enumerate(CLASSES):
@@ -535,9 +557,7 @@ def report_html(res: dict, src: str, truth, rr_txt: str, row: pd.Series) -> str:
   <details class="rp-details">
     <summary>方法学与热图限制</summary>
     <div class="rp-method">特征图仅 {res['cam_len']} 点（经 3 次池化），上采样到 {WIN_LEN} 点只为叠图，
-      时间分辨率约 {WIN_LEN // max(res['cam_len'], 1)} 个原始采样点。参考：300 条随机正确心拍上，峰值落入 QRS 窗的比例
-      {CAM_STATS['share_peak_in_qrs'] * 100:.1f}%，窗内权重均值 {CAM_STATS['mean_qrs_mass']:.3f}
-      （窗宽占比 {CAM_STATS['mean_qrs_window_share']:.3f}）。热图只说明模型关注的位置，供医师独立复核，不构成诊断证据。</div>
+      时间分辨率约 {WIN_LEN // max(res['cam_len'], 1)} 个原始采样点。参考：{cam_ref}。
   </details>
   <div class="rp-foot"><b>辅助参考，不替代医生诊断。</b>
     最终判读与处置须由具备资质的医师结合症状、病史与其他检查决定。</div>
@@ -570,6 +590,8 @@ def build_compare() -> tuple[str, pd.DataFrame, str]:
     row = wi[wi["arm"].astype(str).str.startswith("A2")]
     auc_wave_lr = float(row["auc"].iloc[0]) if len(row) else float("nan")
     acc_wave_lr = float(row["acc"].iloc[0]) if len(row) else float("nan")
+    a1_row = wi[wi["arm"].astype(str).str.startswith("A1")]
+    acc_wave_lr_a1 = float(a1_row["acc"].iloc[0]) if len(a1_row) else float("nan")
     c_row = wi[wi["arm"].astype(str).str.startswith("C ")]
     auc_cnn_probe = float(c_row["auc"].iloc[0]) if len(c_row) else float("nan")
     per = pd.read_csv(BASE / "results" / "waveinfo_perclass.csv")
@@ -655,7 +677,10 @@ patient-wise AUC 仍有 {fmt(auc_wave_lr, 3)}，高于主模型的 {auc_pw_mean:
 #### 第二层：判定能力
 
 在这些波形统计量之外再补上 `rr_prev` / `rr_next` 等节律特征后，准确率从 {fmt(acc_wave_lr, 3)}
-升到 {fmt(bp.loc['logreg', 'acc'], 3) if 'logreg' in bp.index else '—'}，这才是"节律捷径"起作用的位置。
+升到 {fmt(bp.loc['logreg', 'acc'], 3) if 'logreg' in bp.index else '—'}——但这两个数不是同一个 fit 集：
+前者是臂 A2（31 维，与 CNN 同批 45,250 拍），后者是交付的 58 维降级模型（全部 55,323 拍）。
+同 fit 集上臂 A1 的 31 维只有 {fmt(acc_wave_lr_a1, 3)}，所以这段增益里既有节律信息、也有训练样本量，
+不能整体算作"节律捷径"的功劳。
 
 `rr_next` 用到了后一拍的位置，**离线可得、实时不可得**，这是降级方案不能直接当主模型上线的原因；
 同时它没有波形级注意力，无法回答"模型在看哪一段"。
@@ -779,11 +804,12 @@ def build_about() -> str:
 """
 
 
-CAM_STATS = {"share_peak_in_qrs": 0.0, "mean_qrs_mass": 0.0, "mean_qrs_window_share": 0.0}
+CAM_STATS = {"ok": False, "share_peak_in_qrs": 0.0, "mean_qrs_mass": 0.0, "mean_qrs_window_share": 0.0}
 _cam_csv = BASE / "results" / "gradcam_localization.csv"
 if _cam_csv.exists():
     _loc = pd.read_csv(_cam_csv)
     CAM_STATS = {
+        "ok": True,
         "share_peak_in_qrs": float(_loc["within_qrs_window"].mean()),
         "mean_qrs_mass": float(_loc["cam_mass_in_qrs"].mean()),
         "mean_qrs_window_share": float(_loc["qrs_window_share"].mean()),
@@ -1129,7 +1155,7 @@ def pending_report(mode: str, sample_choice: str = "") -> tuple:
     """输入变了就把旧结论撤下：避免右侧概率还停在上一条，与左侧选择对不上。"""
     if mode == "上传波形":
         head = "已切换到「上传波形」"
-        body = (f"选择单拍波形（{WIN_LEN} 点最佳，可接受 {WIN_MIN}–{WIN_MAX} 点）后，"
+        body = (f"选择单拍波形（须正好 {WIN_LEN} 点、以 R 峰为中心）后，"
                 "点「开始判读」。")
     else:
         row = SAMPLES[SAMPLES["choice"] == sample_choice] if not SAMPLES.empty else SAMPLES
@@ -1231,14 +1257,13 @@ def build_ui() -> gr.Blocks:
                     with gr.Column(scale=4, min_width=290, elem_classes="rp-panel"):
                         gr.HTML('<div class="rp-panel-title">选择一段心拍</div>'
                                 '<p class="rp-panel-sub">示例已按 R 峰对齐；上传波形需是以 R 峰为中心的'
-                                f'单拍（{WIN_LEN} 点最佳，可接受 {WIN_MIN}–{WIN_MAX} 点），'
-                                '超出范围会直接拒收，不做 R 峰检测。</p>')
+                                f'单拍（正好 {WIN_LEN} 点，R 峰前 {WIN_PRE} 点、后 {WIN_POST} 点），'
+                                '不做 R 峰检测与重采样，点数不符直接拒收。</p>')
                         mode = gr.Radio(["示例心跳", "上传波形"], value="示例心跳",
                                         label="输入方式", info="示例取自 MIT-BIH patient-wise 测试侧")
                         sample = gr.Dropdown(choices=sample_choices, value=default_choice,
                                              label="选择示例心跳", visible=True)
-                        upload = gr.File(label=f"上传波形（.npy / .csv / .txt；单拍 {WIN_LEN} 点，"
-                                               f"可接受 {WIN_MIN}–{WIN_MAX} 点）",
+                        upload = gr.File(label=f"上传波形（.npy / .csv / .txt；须正好 {WIN_LEN} 点 @360 Hz）",
                                          file_types=[".npy", ".csv", ".txt"], visible=False)
                         with gr.Row():
                             btn = gr.Button("开始判读", variant="primary", elem_classes="rp-btn")
@@ -1325,7 +1350,8 @@ def build_ui() -> gr.Blocks:
 def _PERF_HTML() -> str:
     """左栏底部的性能脚注（数字现读 results/，不写死）。"""
     if not ASSETS["ok"]:
-        why = "模型权重" if ASSETS.get("missing") == "ckpt" else "转诊规则表"
+        why = {"ckpt": "模型权重", "rules": "转诊规则表",
+               "calib": "校准参数"}.get(ASSETS.get("missing"), "运行所需文件")
         return (f'<span class="rp-meta-h">{why}未加载</span>'
                 '「开始判读」与热图暂不可用；覆盖率与档内数字无法读取，'
                 '缺失原因见右侧结果卡。')
