@@ -33,10 +33,13 @@
   风险等级 + 转诊建议 + Grad-CAM 热图；启动只读本地权重与规则表，**不重新训练**。
 - **五分类 + 温度校准**：1D-CNN 输出 logits，用验证集拟合的单一温度 T=0.78 校准；
   测试集 ECE 0.1637 → 0.1275，Brier 0.4503 → 0.4402。
-- **三档转诊规则**：风险分数 s = 1 − P(N)，阈值 t_lo=0.84 / t_hi=0.95（均在验证集上选点，
-  测试集不参与），阈值与建议文案写在 `results/triage_rules.csv`，界面直接读取，不在代码里另写一套。
+- **三档转诊规则**：风险分数 s = 1 − P(N)，阈值 t_lo=0.84 / t_hi=0.95。t_lo 在验证集上按
+  "人工只留得下 20%"的覆盖率约束选点，t_hi 由"模型有 ≥95% 把握认为异常"的语义阈值（1−0.05）定、
+  验证集只用于确认网格点；测试集不参与选点。阈值与建议文案写在 `results/triage_rules.csv`，
+  界面直接读取，不在代码里另写一套。
 - **可解释性**：1D Grad-CAM 挂在最后一层卷积特征图（128×31），标出注意力落在 QRS 还是 T/P 波；
-  300 条随机正确心拍上峰值落在 QRS 窗内的比例为 89.0%。
+  300 条随机正确心拍上峰值落在 QRS 窗内的比例为 89.0%——但这是按类加权的结果：N 257 条 91.4%、
+  Q 15 条 100%、S 3 条 100%、**V 只有 25 条且仅 56.0%**，V 上这条证据最弱，不能外推成"各类都成立"。
 - **可靠性验证**：同一配方在 patient-wise（3 种子）与 random（5 种子）两套划分下重训对照，
   附 bootstrap CI、置换检验与机制诊断（患者形态相关度）。
 - **降级方案**：58 维手工特征 + 逻辑回归 / XGBoost，亚毫秒推理，用于算力受限或无 PyTorch 的场景。
@@ -58,8 +61,11 @@ pip install -r requirements.txt
 - 仓库**附带**运行所需的最小产物：`models/best_cnn.pt`（220 KB）+ `results/*.csv`，
   clone 后直接 `python app.py` 就能用；完整数据集（`data/raw`、`data/processed`）不在库内，
   只有重训/重算指标时才需要按下面顺序重建：数据 → 主模型权重 → 规则表。
-- 界面依赖运行时产物，缺任一 CSV 只降级对应区块、不会让站点起不来（见 `app.py` 的
-  `_PERF_HTML` 与 `build_ui` 兜底）。
+- 界面依赖运行时产物。**权重、`results/triage_rules.csv`、`results/calibration_metrics.csv`
+  三者是硬前置**：缺任一则「辅助判读」停用并说明原因——温度必须硬失败，因为 t_lo / t_hi 是在
+  T=0.78 的分数上定的，退回 T=1.0 会让档位与覆盖率同时失真，且界面看不出来。
+  其余 CSV 缺失只降级对应区块（缺 `gradcam_localization.csv` 时显示"统计不可用"而不是 0.0%），
+  站点照常启动（见 `app.py` 的 `_PERF_HTML` 与 `build_ui` 兜底）。
 
 ## 一键运行（4 条命令）
 
@@ -70,7 +76,7 @@ python data/download_mitdb.py        # 下载 48 条 MIT-BIH 记录 → data/raw
 python data/prepare_data.py          # 切心拍 + AAMI 标签 + 两套划分 → data/processed/
 ```
 
-四个阶段的命令（按顺序执行，全部纯 CPU）：
+四个阶段的命令（按顺序执行，全部纯 CPU；`reproduce.sh` 会多跑第五阶段"同信息量对照"）：
 
 ```bash
 # ① 降级方案：HRV/RR 统计特征 + 逻辑回归 / XGBoost（约 3.5 min）
@@ -96,7 +102,7 @@ python src/trust_design.py
 > `RECIPE`，不再另写一份数字。**改任何一项，下游的 logits、校准温度、转诊阈值、
 > Grad-CAM 统计都必须重跑**，否则 README 的数字与权重会再次错位。
 >
-> 也可以一条命令跑完整条链路：`bash reproduce.sh`（约 35 min，纯 CPU）。
+> 也可以一条命令跑完整条链路：`bash reproduce.sh`（五个阶段，约 40 min，纯 CPU）。
 
 启动界面（`models/best_cnn.pt` 与 `results/*.csv` 已随仓库分发，clone 后可直接启动；
 只有重训/重算指标时才需要先跑 ② 与 ④）：
@@ -142,7 +148,8 @@ python deploy_hf.py --repo <用户名>/ecg-beat-triage --watch     # 推送并�
 - 推送内容来自 `git archive HEAD`，与 GitHub 的 `main` 一致；工作树有未提交改动时脚本会拒绝
   （加 `--allow-dirty` 可强行推送）。
 - 默认建公开 Space，`--private` 建私有的。
-- 监听地址不需要额外配置：`app.py` 的 `_default_host()` 会读 `GRADIO_SERVER_PORT` 并绑 `0.0.0.0`。
+- 监听地址不需要额外配置：`_default_host()` 按容器检测 / `SPACE_ID` / `MODELSCOPE_*` 决定绑
+  `0.0.0.0`，端口另由 `_default_port()` 读 `GRADIO_SERVER_PORT`（其次 `PORT`）；显式 `--host/--port` 优先。
 
 ### 魔搭创空间
 
@@ -173,6 +180,9 @@ git push "https://oauth2:$MODELSCOPE_API_TOKEN@www.modelscope.cn/studios/egxixi/
 - `packages.txt` 只对 Hugging Face Space 生效，创空间不读。
 
 ## 系统性能（patient-wise 测试集：54,129 拍 / 24 位未参与训练的患者）
+
+> AUC 为 one-vs-rest 逐类二值化后的**宏平均**（不用已废弃的 `multi_class` 参数，写法见
+> `results/baseline_summary.md`）；ACC / Macro-F1 / MCC 为五类单标签口径。
 
 | 模型 | 划分 | AUC | ACC | Macro-F1 | MCC | V 召回 | S 召回 | 单条延迟 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -219,8 +229,10 @@ git push "https://oauth2:$MODELSCOPE_API_TOKEN@www.modelscope.cn/studios/egxixi/
   瓶颈在特征表示，不在分类头、也不在类别权重。事后调 5 个类偏置（臂 D）宏 F1 从 0.407 掉到 0.324，同样不可行。
 - **均值池化稀释了起搏钉**：GAP 换成 GAP+GMP 后 Q 的 AUC 从 0.671 升到 0.786（窄瞬变只占 2–3 个采样点，
   均值池化按 1/252 稀释），但离统计量的 0.938 仍差 0.15——跨患者的起搏形态没学到，这是 CNN v2 的主要目标。
-- **但部署口径是反的**：LR（balanced）ACC 0.5605 / MCC 0.3864，均低于 CNN 的 0.7302 / 0.4404，
-  因为它把 S 预测了 12,054 次（真值 1,782）。所以"LR 更好"只在**排序**层面成立；CNN 的 argmax 更稳，
+- **但同信息量臂的判定口径是反的**：臂 A2 的 LR（balanced，31 维）ACC 0.5605 / MCC 0.3864，
+  均低于 CNN 的 0.7302 / 0.4404，因为它把 S 预测了 12,054 次（真值 1,782）。**别把这个 LR 和上表的
+  "降级：逻辑回归（58 维）"（ACC 0.8454）混为一谈**：后者补了 `rr_next` 等未来信息，离线可得、
+  实时不可得，不属于同信息量比较。所以"LR 更好"只在**排序**层面成立；CNN 的 argmax 更稳，
   代价是 Q/S 排序差。这也是"节律捷径"这一解释不成立的原因——不含任何 RR 的波形统计量就已经赢了排序。
 
 逐类报告与混淆矩阵在 `results/waveinfo_report.txt`，方法与局限见 `notes/同信息量对照.md`
@@ -230,15 +242,21 @@ git push "https://oauth2:$MODELSCOPE_API_TOKEN@www.modelscope.cn/studios/egxixi/
 
 ### 转诊效果（阈值与文案直接来自 `results/triage_rules.csv`）
 
+> **基准患病率先说清楚**：测试集异常率 21.3%（11,542/54,129），其中 Q 占 11.0%，而训练侧 Q 只有 3.8%
+> ——三条起搏记录（104 / 107 / 217）贡献了 5,942 拍 Q，全部落在测试侧（Q 总数 5,949）。这是
+> patient-wise 划分的产物，**不是人群患病率**（训练侧异常率 13.2%）。档内异常率本质是"该档的
+> 异常后验"，会随基准患病率平移：换到真实筛查人群，同一套阈值的档内纯度会明显下降，
+> 下表只能作为同分布下的参考。
+
 | 档位 | 判读条件 | 覆盖率（测试集） | 关键实测 | 建议（原文） |
 | --- | --- | --- | --- | --- |
-| 低风险 | 校准后 P(N) ≥ 0.16 | 79.10% | 档内真实异常 6.95%（S 3.90%、V 1.33%、F 0.82%、Q 0.91%），占全部异常的 25.79% | 自动判读并归档：输出五分类标签与校准概率，不进入人工队列 |
+| 低风险 | 校准后 P(N) ≥ 0.16 | 79.10% | 档内真实异常 6.95%（S 3.90%、V 1.33%、F 0.82%、Q 0.91%），占全部异常的 25.79%。**按类看被自动放行的比例**：S 93.7%（1,670/1,782）、F 90.7%（351/387）、V 16.6%、Q 6.6% | 自动判读并归档：输出五分类标签与校准概率，不进入人工队列 |
 | 中风险 | 0.05 < 校准后 P(N) < 0.16 | 5.28% | 模型概率两端堆积，这一档天然很薄 | 建议门诊复查：48–72 h 内复查静息心电图或 24 h 动态心电图，由医师判读 |
 | 高风险 | 校准后 P(N) ≤ 0.05 | 15.62% | 档内真实异常 92.4%（误转诊 7.64%），抓到全部异常的 67.67% | 建议尽快转诊：心内科就诊并携带原始心电图与热图，由医师结合症状决定处理 |
 
-中 + 高两档合计覆盖 **74.21%** 的异常心拍。**两个阈值都在验证集上选点**：t_lo 按"人工只留得下 20%"
-的容量约束在验证集上取覆盖率最接近 80% 的一档（实测 79.8%，落到测试集成 79.10%），t_hi 按
-"模型有 ≥95% 把握认为异常"的语义约束定；测试集只做一次性评估，不参与选点。
+中 + 高两档合计覆盖 **74.21%** 的异常心拍。**两个阈值都不看测试集**：t_lo 在验证集上按"人工只留得下
+20%"的容量约束取覆盖率最接近 80% 的一档（实测 79.8%，落到测试集成 79.10%）；t_hi 由"模型有 ≥95%
+把握认为异常"这一语义阈值（1−0.05）定，验证集只用于确认最近的网格点。测试集只做一次性评估。
 （`--select-on test` 保留为复核用：用测试集选点会得到 t_lo=0.86 / 覆盖 79.95%，即此前版本的口径。）
 
 ### 图
@@ -276,7 +294,7 @@ git push "https://oauth2:$MODELSCOPE_API_TOKEN@www.modelscope.cn/studios/egxixi/
 ├── requirements.txt            # 固定版本依赖（Python ≥3.11）
 ├── packages.txt                # apt 包清单（fonts-noto-cjk）；HF Space 会自动装，魔搭不读，见下方部署说明
 ├── deploy_hf.py                # 部署到 HF Space：注入 README 元数据 + 推送（本地工具，不进 requirements）
-├── reproduce.sh                # 一条命令重跑全链路（约 35 min）
+├── reproduce.sh                # 一条命令重跑全链路（五阶段，约 40 min）
 ├── LICENSE                     # MIT
 ├── README.md
 ├── data/
@@ -289,12 +307,14 @@ git push "https://oauth2:$MODELSCOPE_API_TOKEN@www.modelscope.cn/studios/egxixi/
 │   ├── baseline_hrv.py         # ① 降级方案：58 维统计特征 + 逻辑回归 / XGBoost
 │   ├── train_cnn.py            # ② 主模型：轻量 1D-CNN（含 Grad-CAM 所需特征图）
 │   ├── reliability_eval.py     # ③ 可靠性验证：patient-wise vs random + 统计检验
-│   └── trust_design.py         # ④ 温度校准 + 三档转诊规则 + 1D Grad-CAM
+│   ├── trust_design.py         # ④ 温度校准 + 三档转诊规则 + 1D Grad-CAM
+│   └── waveinfo_compare.py     # ⑤ 同信息量对照：CNN 波形 vs 31 维统计量（含 GAP/GMP 探针）
 ├── models/best_cnn.pt          # 入库：界面启动必需（220 KB），由 ② 生成
 ├── results/                    # 指标表与报告（入库）
 │   ├── main_metrics.csv        #   主模型 patient-wise 指标
 │   ├── system_profile.csv      #   参数量、模型大小、训练耗时、单条延迟
 │   ├── baseline_metrics.csv    #   降级方案指标
+│   ├── baseline_summary.md     #   降级方案详细解读（含 AUC 宏平均定义）
 │   ├── baseline_latency_detail.csv
 │   ├── classification_reports.txt
 │   ├── cnn_report.txt
@@ -304,7 +324,11 @@ git push "https://oauth2:$MODELSCOPE_API_TOKEN@www.modelscope.cn/studios/egxixi/
 │   ├── calibration_by_pred_class.csv
 │   ├── reliability_bins.csv
 │   ├── triage_rules.csv        # ★ 三档阈值与建议文案（界面唯一来源）
-│   ├── triage_curve.csv        #   阈值扫描（覆盖-漏诊权衡）
+│   ├── triage_curve.csv        #   阈值扫描（测试集，覆盖-漏诊权衡）
+│   ├── triage_curve_val.csv    #   同上，验证集（选点用这一份）
+│   ├── waveinfo_compare.csv    #   同信息量对照：各臂指标（A1/A2/B/C/C2/D/E）
+│   ├── waveinfo_perclass.csv   #   同信息量对照：逐类 AUC
+│   ├── waveinfo_report.txt     #   同信息量对照：逐类报告与混淆矩阵
 │   ├── gradcam_summary.csv     #   6 张热图的样例信息
 │   └── gradcam_localization.csv    # 300 条随机正确拍的注意力定位统计
 ├── figures/                    # 训练曲线、可靠性图、对比图、Grad-CAM、EDA
@@ -321,12 +345,14 @@ git push "https://oauth2:$MODELSCOPE_API_TOKEN@www.modelscope.cn/studios/egxixi/
 3. **五类合并可能掩盖细分类**：AAMI 的 N 合并了正常、左/右束支阻滞、交界性逸搏等；Q 合并了起搏与
    不可分类。同一"N"标签下的束支阻滞临床意义并不等价，本系统无法区分；V 内部也不区分单发、成对、
    二联律。若临床关心这些细分，需在五类之外另建任务。
-4. **阈值与概率是数据集特定的**：t_lo / t_hi 在 MIT-BIH 的验证集上选点、温度 T 在验证集上拟合，
-   换人群、换导联、换采样率
-   必须重新标定；低风险档覆盖率 80% 是按"人工只留 20%"的容量假设定的，实际运营需按复核能力调整。
+4. **阈值与概率是数据集特定的**：t_lo / t_hi 与温度 T 都定在 MIT-BIH 的验证集上，换人群、换导联、
+   换采样率必须重新标定；低风险档覆盖率 80% 是按"人工只留 20%"的容量假设定的，实际运营需按复核
+   能力调整。另外，测试集异常率 21.3% 同样是划分产物（Q 集中在三条起搏记录上），**不能当作患病率引用**。
 5. **低风险档仍有漏诊**：覆盖率约 80% 时档内真实异常 6.95%（其中"判成 N 却非 N" 4.51%），放行了
-   25.79% 的异常；若用于筛查，可把覆盖压到 65–70%（`triage_curve.csv` 实测：档内异常 5.33%、
-   放行异常降到 16.25%），代价是人工复核量从 20.9% 涨到 35.0%——约 **1.7 倍**，不是三倍。
+   25.79% 的异常；逐类看**S 有 93.7%、F 有 90.7% 被直接放行**（V 16.6%、Q 6.6%）——房早与融合波
+   几乎完全靠人工复核兜底，这是本设计最该被质疑的地方。若用于筛查，可把覆盖压到 65–70%
+   （`triage_curve.csv` 实测：档内异常 5.33%、放行异常降到 16.25%），代价是人工复核量从 20.9%
+   涨到 35.0%——约 **1.7 倍**，不是三倍。
 6. **热图不是诊断证据**：Grad-CAM 只说明"模型看了哪里"，不说明"医学上为什么"；特征图仅 31 点，
    时间分辨率约 8 个采样点，不能当精细定位使用。
 7. **拍级分类 ≠ 患者诊断**：房早/室早的临床意义取决于负荷、症状与基础心脏病，需要患者级聚合，
