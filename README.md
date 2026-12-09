@@ -268,6 +268,8 @@ git push "https://oauth2:$MODELSCOPE_API_TOKEN@www.modelscope.cn/studios/<用户
 ├── app.py                      # ★ 核心交付物：Gradio 三标签页辅助判读界面
 ├── requirements.txt            # 固定版本依赖（Python ≥3.11）
 ├── packages.txt                # apt 包清单（fonts-noto-cjk）；HF Space 会自动装，魔搭不读，见下方部署说明
+├── deploy_hf.py                # 部署到 HF Space：注入 README 元数据 + 推送（本地工具，不进 requirements）
+├── reproduce.sh                # 一条命令重跑全链路（约 35 min）
 ├── LICENSE                     # MIT
 ├── README.md
 ├── data/
