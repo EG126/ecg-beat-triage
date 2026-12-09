@@ -59,7 +59,10 @@ WIN_PRE, WIN_POST = 90, 162                   # 与 data/processed/summary.json 
 WIN_LEN = WIN_PRE + WIN_POST                  # 252
 
 # ----------------------------------------------------------------------------
-# 配方唯一来源：产出 models/best_cnn.pt 的那一次训练（见 logs_cnn.log 第 14–15 行）
+# 配方唯一来源：产出 models/best_cnn.pt 的那一次训练。
+# 权重自带可核对的元信息（seed=42 / epochs=16 / best_epoch=11 / norm=baseline /
+# class_weight / win 90-162），`torch.load('models/best_cnn.pt')` 即可对照；
+# 学习率、权重衰减、增广强度等只写在本文件，仓库不依赖任何本地日志（*.log 不入库）。
 # ----------------------------------------------------------------------------
 # argparse 默认值、reliability_eval.py 的重训对照都从这里取值，
 # 保证"README 命令跑出来的模型"与"仓库里交付的权重"是同一套配方。

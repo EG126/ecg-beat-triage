@@ -1,9 +1,16 @@
 # 运行环境（纯 CPU）
 #
-# 目标解释器：**Python 3.11**（魔搭创空间的基础镜像 ubuntu22.04-py311-torch2.9.1 是 3.11）。
-# 本地开发用 3.13.14 跑同一组版本，两处一致。版本选择受 3.11 约束：numpy 2.5.5 / scipy 1.18.1 /
-# scikit-learn 1.9.1 / matplotlib 3.11.2 / xgboost 3.4.1 都要求 Python >= 3.12，因此在 3.11 上
-# 降到下面这些（实测 pip 在 py3.11 平台标签下可解析出全部轮子）。
+# 目标解释器：**Python 3.11**（魔搭创空间的基础镜像 ubuntu22.04-py311-torch2.9.1 是 3.11；
+# HF Space 的 front-matter 也固定 3.11）。
+#
+# 这是一份"能装进 3.11"的依赖档，**不是产出 results/ 的那套版本**。两者的差别：
+#   产出 results/（本地 Python 3.13.14）：numpy 2.5.5 / scipy 1.18.1 / scikit-learn 1.9.1 /
+#     matplotlib 3.11.2 / xgboost 3.4.1 / torch 2.7.1+cpu / pandas 2.3.3 / gradio 5.49.1
+#   本文件（3.11 兼容档）：numpy / scipy / scikit-learn / matplotlib / xgboost 这五个的较新版
+#     都要求 Python >= 3.12，故按 3.11 的平台标签降一档（pip 实测能解析出全部轮子）；
+#     torch / pandas / gradio 与上表同版本。
+# 同一份代码在两套版本上都能跑，但**不承诺指标逐位复现**；要逐位复现 results/，请按上一行的
+# 版本组合装（不改代码，只换解释器与包版本）。
 # pandas 刻意留在 2.x：3.x 是大版本变更，src/ 里的重建脚本没在 3.x 上验证过。
 #
 # 安装：
