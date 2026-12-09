@@ -1,20 +1,25 @@
-# 运行环境（纯 CPU）
+# 运行期依赖（纯 CPU）——只装这些就能启动 app.py 看界面。
 #
 # 目标解释器：**Python 3.11**（魔搭创空间的基础镜像 ubuntu22.04-py311-torch2.9.1 是 3.11；
 # HF Space 的 front-matter 也固定 3.11）。
 #
-# 这是一份"能装进 3.11"的依赖档，**不是产出 results/ 的那套版本**。两者的差别：
-#   产出 results/（本地 Python 3.13.14）：numpy 2.5.5 / scipy 1.18.1 / scikit-learn 1.9.1 /
-#     matplotlib 3.11.2 / xgboost 3.4.1 / torch 2.7.1+cpu / pandas 2.3.3 / gradio 5.49.1
-#   本文件（3.11 兼容档）：numpy / scipy / scikit-learn / matplotlib / xgboost 这五个的较新版
-#     都要求 Python >= 3.12，故按 3.11 的平台标签降一档（pip 实测能解析出全部轮子）；
-#     torch / pandas / gradio 与上表同版本。
-# 同一份代码在两套版本上都能跑，但**不承诺指标逐位复现**；要逐位复现 results/，请按上一行的
-# 版本组合装（不改代码，只换解释器与包版本）。
+# 这里只放 app.py 真正 import 的五个包。训练与重建数据集需要的 scikit-learn / scipy /
+# xgboost / wfdb / requests 在 requirements-train.txt，那边用 `-r requirements.txt` 引用本文件，
+# 所以重跑实验仍然是一条命令装齐。
+#
+# 为什么拆开（不是洁癖）：魔搭创空间每次构建都从阿里云镜像重装本文件，而构建机到
+# mirrors.aliyun.com 实测只有 ~50 kB/s。2026-12-09 那次构建就死在 xgboost 3.2.0
+# （131.7 MB 轮子，下到 57.9 MB、耗时 21 分钟后 ReadTimeoutError，exit code 2），
+# 而 xgboost 只有 src/baseline_hrv.py 用，app.py 里出现的 "xgboost" 只是读
+# results/baseline_metrics.csv 时的表头字符串。移出后镜像只需下载 numpy 16 MB + matplotlib 8.8 MB。
+#
+# 版本口径：本文件是"能装进 3.11"的档，**不是产出 results/ 的那套**（后者见 README 环境表）。
+# 同一份代码在两套版本上都能跑，但**不承诺指标逐位复现**。
 # pandas 刻意留在 2.x：3.x 是大版本变更，src/ 里的重建脚本没在 3.x 上验证过。
 #
 # 安装：
-#   pip install -r requirements.txt
+#   pip install -r requirements.txt          # 只跑界面（约 25 MB 下载）
+#   pip install -r requirements-train.txt    # 重训 / 重算指标（会连带本文件）
 #
 # torch 从官方 CPU 索引取：PyPI 上的 torch-2.7.1 是 CUDA 版（linux 轮子 821 MB，还会带
 # nvidia-* 依赖，构建约 2–3 GB）。CPU 轮子在同版本下带 +cpu 本地版本号，PEP 440 里
@@ -25,20 +30,12 @@
 torch==2.7.1
 numpy==2.4.6
 
-# ---- 数据处理与评估 ----
+# ---- 表格与绘图（app.py 读 CSV、画波形与 Grad-CAM 热图） ----
 pandas==2.3.3
-scikit-learn==1.8.0
-scipy==1.17.1
-
-# ---- 绘图（训练曲线、可靠性图、Grad-CAM 热图） ----
 matplotlib==3.10.9
 
 # ---- 界面（核心交付物 app.py） ----
 gradio==5.49.1
-
-# ---- 降级方案（src/baseline_hrv.py） ----
-xgboost==3.2.0
-
-# ---- 数据下载与读取（data/*.py，仅重建数据集时需要） ----
-wfdb==6.1.0
+# requests 不在 app.py 里出现，但 gradio -> gradio_client -> huggingface_hub.hf_api 会 import 它，
+# 少了这一条 `import gradio` 就 ImportError（本机实测）。它只有 ~65 kB，留在运行期。
 requests==2.34.2

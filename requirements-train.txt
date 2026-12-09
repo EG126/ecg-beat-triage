@@ -1,0 +1,22 @@
+# 训练 / 重建数据集的依赖。下面任何一个都只被 src/*.py 或 data/*.py 用到，app.py 不需要。
+#
+# 安装（会先满足运行期的五个包）：
+#   pip install -r requirements-train.txt
+#
+# 与 requirements.txt 分开的背景：魔搭创空间 / HF Space 的构建机只跑 app.py，却会把
+# requirements.txt 整个装一遍；而构建机到阿里云镜像只有 ~50 kB/s，xgboost 的 131.7 MB
+# 轮子直接把 2026-12-09 那次构建拖到 ReadTimeoutError。运行期与训练期不要混在一个文件里。
+-r requirements.txt
+
+# ---- 特征工程与评估 ----
+# src/train_cnn.py（分层划分、指标）、src/reliability_eval.py（重训对照、bootstrap、置换检验）、
+# src/trust_design.py（校准曲线）、src/waveinfo_compare.py（同信息量对照）
+scikit-learn==1.8.0
+scipy==1.17.1
+
+# ---- 降级方案（src/baseline_hrv.py 的 LR / XGBoost 对照） ----
+xgboost==3.2.0
+
+# ---- 数据下载与读取（data/download_mitdb.py、data/prepare_data.py） ----
+# requests 已在 requirements.txt 里（gradio 的间接依赖），这里不再重复 pin。
+wfdb==6.1.0

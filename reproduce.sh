@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
 # 一键复现：按 README 顺序跑完五个阶段，纯 CPU，约 40 min。
+# 前置：pip install -r requirements-train.txt（只装 requirements.txt 只能跑界面，跑不了本脚本）。
 # 前置：data/processed/metadata.csv 存在；否则脚本会先下载并切分 MIT-BIH（约 10 min）。
 # 超参来源：src/train_cnn.py 的 RECIPE，本脚本不重复写数字。
 set -euo pipefail
 cd "$(dirname "$0")"
+
+if ! python -c "import sklearn, scipy, xgboost, wfdb" 2>/dev/null; then
+  echo "[deps] 缺少训练期依赖（sklearn / scipy / xgboost / wfdb）"
+  echo "       先执行：pip install -r requirements-train.txt"
+  exit 1
+fi
 
 if [ ! -f data/processed/metadata.csv ]; then
   echo "[prep] 未找到 data/processed/metadata.csv，先准备数据"
