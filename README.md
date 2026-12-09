@@ -8,6 +8,11 @@
 ![Gradio](https://img.shields.io/badge/UI-Gradio%205.49-F97316)
 ![License](https://img.shields.io/badge/License-MIT-2ea44f)
 ![Data](https://img.shields.io/badge/Data-ODC--By%201.0-1f6fb4)
+[![Demo](https://img.shields.io/badge/Demo-Online-624aff)](https://modelscope.cn/studios/egxixi/ecg-beat-triage)
+
+**▶ 在线体验（免安装）**：<https://modelscope.cn/studios/egxixi/ecg-beat-triage>
+—— 浏览器直接打开，选一条示例心拍就能看到五类概率、风险等级、转诊建议与 Grad-CAM 热图。
+需要本地运行或自行部署见 [安装](#安装) 与 [在线部署](#在线部署)。
 
 **⚠️ 本系统为辅助参考，不替代医生诊断。** 输出仅为算法提示，最终判读与处置须由具备资质的医师
 结合症状、病史与其他检查决定。
@@ -144,6 +149,8 @@ python deploy_hf.py --repo <用户名>/ecg-beat-triage --watch     # 推送并�
 CPU 资源免费、国内直连，Gradio SDK 与 `5.49.1` 版本都在平台支持列表内。创空间本质是一个 git
 仓库，推送即构建，**默认分支是 `master`**（不是 `main`）。
 
+已上线实例：<https://modelscope.cn/studios/egxixi/ecg-beat-triage>
+
 | 部署参数 | 取值 |
 | --- | --- |
 | `sdk_type` | `gradio` |
@@ -153,8 +160,8 @@ CPU 资源免费、国内直连，Gradio SDK 与 `5.49.1` 版本都在平台支�
 
 ```bash
 # 令牌在 https://modelscope.cn/my/myaccesstoken 获取，只走命令行、不写进 .git/config
-git remote add modelscope https://www.modelscope.cn/studios/<用户名>/ecg-beat-triage.git
-git push "https://oauth2:$MODELSCOPE_API_TOKEN@www.modelscope.cn/studios/<用户名>/ecg-beat-triage.git" \
+git remote add modelscope https://www.modelscope.cn/studios/egxixi/ecg-beat-triage.git
+git push "https://oauth2:$MODELSCOPE_API_TOKEN@www.modelscope.cn/studios/egxixi/ecg-beat-triage.git" \
          main:master
 ```
 
