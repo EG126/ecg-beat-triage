@@ -53,13 +53,14 @@
 git clone https://github.com/EG126/ecg-beat-triage.git
 cd ecg-beat-triage
 python -m venv .venv && .venv\Scripts\activate      # Windows；Linux/macOS 用 source .venv/bin/activate
-pip install -r requirements.txt                     # 只跑界面：torch/numpy/pandas/matplotlib/gradio
+pip install -r requirements.txt                     # 只跑界面（6 个包，约 25 MB 下载）
 pip install -r requirements-train.txt               # 要重训或重算指标时再加这一条
 ```
 
-依赖分两份是刻意的：`requirements.txt` 只放 `app.py` 真正 import 的五个包，
-`requirements-train.txt` 里是 `sklearn / scipy / xgboost / wfdb / requests`（它开头用 `-r` 引用前者，
-所以第二条命令装完就是全集）。原因是线上构建机（魔搭 / HF）只跑 `app.py` 却会整份安装，而构建机到
+依赖分两份是刻意的：`requirements.txt` 只放 `app.py` 需要的东西（torch / numpy / pandas /
+matplotlib / gradio，外加 `requests`——它由 `gradio → gradio_client → huggingface_hub.hf_api`
+间接 import，少了会 `ImportError`），`requirements-train.txt` 里是 `sklearn / scipy / xgboost / wfdb`
+（它开头用 `-r` 引用前者，所以第二条命令装完就是全集）。原因是线上构建机（魔搭 / HF）只跑 `app.py` 却会整份安装，而构建机到
 阿里云 PyPI 镜像实测只有 ~50 kB/s —— `xgboost` 那个 131.7 MB 的轮子曾把一次构建拖到 21 分钟后
 `ReadTimeoutError` 失败。`reproduce.sh` 启动时会检查这四个包，缺了会直接提示装 `requirements-train.txt`。
 
@@ -299,7 +300,7 @@ git push "https://oauth2:$MODELSCOPE_API_TOKEN@www.modelscope.cn/studios/egxixi/
 .
 ├── app.py                      # ★ 核心交付物：Gradio 三标签页辅助判读界面
 ├── requirements.txt            # 运行期依赖（Python ≥3.11，只含 app.py 用到的五个包）
-├── requirements-train.txt      # 训练期依赖（sklearn/scipy/xgboost/wfdb/requests，`-r` 引用上一行）
+├── requirements-train.txt      # 训练期依赖（sklearn/scipy/xgboost/wfdb，`-r` 引用上一行）
 ├── packages.txt                # apt 包清单（fonts-noto-cjk）；HF Space 会自动装，魔搭不读，见下方部署说明
 ├── deploy_hf.py                # 部署到 HF Space：注入 README 元数据 + 推送（本地工具，不进 requirements）
 ├── reproduce.sh                # 一条命令重跑全链路（五阶段，约 40 min）
