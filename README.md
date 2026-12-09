@@ -1,25 +1,3 @@
----
-title: 心电心拍辅助判读 · MIT-BIH AAMI 五分类
-emoji: 🫀
-colorFrom: gray
-colorTo: teal
-license: MIT
-domain:
-  - medical
-  - time-series
-tags:
-  - ecg
-  - mit-bih
-  - aami
-  - grad-cam
-  - probability-calibration
-sdk: gradio
-sdk_version: 5.49.1
-app_file: app.py
-python_version: "3.11"
-pinned: false
----
-
 # 心电心拍五分类辅助判读系统
 
 > 输入一段单导联心电的**单拍波形**，输出 AAMI EC57 五类（N/S/V/F/Q）概率、风险等级（低/中/高）、
@@ -127,7 +105,41 @@ python app.py --port 7861 --share    # 换端口 / 生成公网临时链接
 `python src/reliability_eval.py --smoke`（2 轮小规模自检）、
 `python src/trust_design.py --skip-cam`（只跑校准与转诊）。
 
-## 在线部署（魔搭创空间）
+## 在线部署
+
+仓库同时适配 Hugging Face Space 与魔搭创空间，SDK 版本一致（Gradio 5.49.1）。两者的差别只在
+元数据写在哪：Space 读 README 顶部的 YAML front-matter，创空间读平台设置。
+
+### Hugging Face Space
+
+Space 的 SDK 类型、入口文件、Python 版本必须写在 `README.md` 顶部的 YAML front-matter 里，而
+GitHub 会把那段 front-matter 渲染成首页的一张表。所以**仓库里的 `README.md` 刻意不带元数据**：
+元数据的唯一来源是 `deploy_hf.py` 里的 `SPACE_FRONT_MATTER`，推送时注入到一份临时副本。
+GitHub 与 Space 上的内容因此只差这一个文件，不需要维护两份 README。
+
+| 部署参数 | 取值 |
+| --- | --- |
+| `sdk` | `gradio` |
+| `sdk_version` | `5.49.1` |
+| `app_file` | `app.py` |
+| `python_version` | `3.11` |
+| 系统依赖 | `packages.txt`（`fonts-noto-cjk`，图内中文） |
+| 硬件 | 免费 CPU Basic（2 vCPU / 16 GB） |
+
+```bash
+pip install huggingface_hub     # 只在部署机上需要，不写进 requirements.txt
+export HF_TOKEN=hf_xxx          # Windows: set HF_TOKEN=hf_xxx
+
+python deploy_hf.py --repo <用户名>/ecg-beat-triage --dry-run   # 先看会推哪些文件
+python deploy_hf.py --repo <用户名>/ecg-beat-triage --watch     # 推送并等构建结束
+```
+
+- 推送内容来自 `git archive HEAD`，与 GitHub 的 `main` 一致；工作树有未提交改动时脚本会拒绝
+  （加 `--allow-dirty` 可强行推送）。
+- 默认建公开 Space，`--private` 建私有的。
+- 监听地址不需要额外配置：`app.py` 的 `_default_host()` 会读 `GRADIO_SERVER_PORT` 并绑 `0.0.0.0`。
+
+### 魔搭创空间
 
 CPU 资源免费、国内直连，Gradio SDK 与 `5.49.1` 版本都在平台支持列表内。创空间本质是一个 git
 仓库，推送即构建，**默认分支是 `master`**（不是 `main`）。
